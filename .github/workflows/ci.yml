@@ -125,13 +125,20 @@ jobs:
             kill -0 "$APP_PID" 2>/dev/null || break
             sleep 1
           done
-          kill "$APP_PID" 2>/dev/null || true
+          if kill -0 "$APP_PID" 2>/dev/null; then
+            echo "自检超时，导出 goroutine 栈用于排查"
+            kill -QUIT "$APP_PID" 2>/dev/null || true
+            sleep 2
+          fi
+          kill -9 "$APP_PID" 2>/dev/null || true
           echo "---- 应用输出 ----"; cat "$DATA/app.log" || true
           test -f "$DATA/report.json" || { echo "没有生成自检报告：应用没有正常启动"; exit 1; }
           cat "$DATA/report.json"
           python3 - "$DATA/report.json" <<'PY'
           import json, sys
           r = json.load(open(sys.argv[1]))
+          if not r.get("finished"):
+              print("自检中途卡住，已完成：", r.get("checks"), "问题：", r.get("problems")); sys.exit(1)
           if not r.get("ok"):
               print("自检失败：", r.get("problems")); sys.exit(1)
           print("冒烟自检通过：", "、".join(r.get("checks", [])))

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -20,7 +21,9 @@ import (
 
 // selfTestReport 自检报告。
 type selfTestReport struct {
-	OK       bool     `json:"ok"`
+	OK bool `json:"ok"`
+	// Finished 为 false 表示自检中途卡住,报告只是已完成部分的快照。
+	Finished bool     `json:"finished"`
 	Version  string   `json:"version"`
 	Problems []string `json:"problems"`
 	Checks   []string `json:"checks"`
@@ -47,16 +50,29 @@ func selfTestArgs(args []string) (mode, out string) {
 // runSelfTest 执行自检并退出应用。
 func (a *App) runSelfTest(out string) {
 	rep := &selfTestReport{Version: a.version, UpdaterEnabled: mygo.Updater.Enabled()}
+	// 每完成一项就落盘一次快照,即使中途卡死也能看到进度。
+	flush := func() {
+		rep.OK = rep.Finished && len(rep.Problems) == 0
+		raw, _ := json.MarshalIndent(rep, "", "  ")
+		_ = os.WriteFile(out, raw, 0o644)
+	}
 	check := func(name string, ok bool) {
 		if ok {
 			rep.Checks = append(rep.Checks, name)
 		} else {
 			rep.Problems = append(rep.Problems, name)
 		}
+		log.Printf("[自检] %s: %v", name, ok)
+		flush()
 	}
-	onMain := func(f func()) { mygo.RunOnMain(f) }
+	onMain := func(f func()) {
+		log.Printf("[自检] 等待主线程…")
+		mygo.RunOnMain(f)
+	}
 	sleep := func(d time.Duration) { time.Sleep(d) }
 
+	log.Printf("[自检] 开始")
+	flush()
 	onMain(func() { check("菜单栏图标已创建", a.tray != nil) })
 
 	// 等演示行情到达(第一只固定标的有报价)。
@@ -127,8 +143,7 @@ func (a *App) runSelfTest(out string) {
 	sleep(1200 * time.Millisecond)
 	onMain(func() { check("老板键恢复窗口", a.main != nil && a.float != nil) })
 
-	rep.OK = len(rep.Problems) == 0
-	raw, _ := json.MarshalIndent(rep, "", "  ")
-	_ = os.WriteFile(out, raw, 0o644)
+	rep.Finished = true
+	flush()
 	mygo.App.Exit(0)
 }
