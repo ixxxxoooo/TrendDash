@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrendDash · MyGO 原生重构 · 原型与设计规范</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-theme="light" data-redup="true" data-stealth="false">
+
+<!-- 顶栏:全局设计开关(外观 / 涨跌配色 / 摸鱼模式 / 行情模拟) -->
+<header class="topbar">
+  <div class="brand"><span class="logo">TD</span><b>TrendDash</b><span class="muted">MyGO 原生重构 · 原型 v0.1</span></div>
+  <div class="top-ctrl" id="topCtrl"></div>
+</header>
+
+<div class="shell">
+  <nav class="nav" id="nav" aria-label="原型导航"></nav>
+  <main class="page" id="page"></main>
+</div>
+
+<div id="overlay-root"></div>
+
+<script src="js/core.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/mock.js"></script>
+<script src="js/pages_spec.js"></script>
+<script src="js/pages_ds.js"></script>
+<script src="js/pages_screens.js"></script>
+<script src="js/pages_dev.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

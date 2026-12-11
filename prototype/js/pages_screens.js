@@ -1,0 +1,203 @@
+/* ==========================================================
+   pages_screens.js — 界面原型页面:
+   桌面全景 / 菜单栏 / Popover / 主窗口 / 偏好设置 / 悬浮迷你窗 /
+   弹层与对话框 / 更新流程 / 异常与边界状态
+   ========================================================== */
+(function () {
+  'use strict';
+  const TD = window.TD; const I = TD.icon; const ST = () => TD.state; const tbl = TD.tbl; const sec = TD.sec;
+  const G = '原型页面';
+  // 可拖动浮层的位置(记忆在状态里,重绘后不丢失)
+  const mv = (key, x, y) => { const p = (ST().movePos || {})[key] || [x, y]; return `left:${p[0]}px;top:${p[1]}px;`; };
+  const num = (n) => `<span style="display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:700">${n}</span>`;
+  const tips = (arr) => `<div class="card" style="margin-top:12px"><b>试一试</b><ul style="margin:8px 0 0;padding-left:18px;line-height:1.9">${arr.map((t) => `<li>${t}</li>`).join('')}</ul></div>`;
+
+  /* ================= 桌面全景 ================= */
+  TD.reg({
+    id: 'scene', group: G, title: '桌面全景(四种形态)', h1: '桌面全景:四种形态协同',
+    lead: '把菜单栏状态项、Popover、主窗口、悬浮迷你窗放在同一张桌面上,一次看完整体验。所有窗口均可操作,数据实时跳动(顶栏可关闭)。',
+    render() {
+      const st = ST();
+      return `<div class="desk" id="desk">
+        <div class="mbar"><b>●</b><b>TrendDash</b><span>文件</span><span>编辑</span><span>显示</span><span>窗口</span><span>帮助</span><span class="sp"></span>${TD.statusItem({ on: st.popOpen })}<span class="ic">${I('wifi', 15)}</span><span class="ic">${I('battery', 17)}</span><span>周六 2:21</span></div>
+        <div class="movable" data-movable="scene-main" data-handle=".tlbar,.mw-top" style="${mv('scene-main', 20, 44)}width:800px">${TD.mainWindow({ height: 590 })}</div>
+        ${st.popOpen ? `<div class="movable" data-movable="scene-pop" data-handle=".pop-foot" style="${mv('scene-pop', 560, 30)}z-index:40">${TD.popoverHtml()}</div>` : ''}
+        ${st.prefs.floatingVisible ? `<div class="movable" data-movable="scene-float" style="${mv('scene-float', 800, 560)}z-index:35">${TD.floatHtml()}</div>` : ''}
+        </div><div class="stage-cap">桌面为模拟壁纸;主窗口可拖标题区移动,悬浮窗可整体拖动,Popover 可拖底部状态栏。</div>` +
+        tips(['点击菜单栏状态项(行情文字)开关 Popover;<b>右键</b>状态项弹出菜单', '在 Popover 里悬停某行 0.35 秒,展开分时缩略图;点击行固定展开;<b>右键</b>行出菜单', '主窗口侧栏点击切换品种,右键行 / 分组头;顶部 + 添加自选;左下角齿轮打开偏好设置', '悬浮窗悬停出现「分类」「关闭」按钮;点分类在左侧展开面板;列表形态悬停某行展开分时图', '在主窗口给某品种点「固定到菜单栏」,菜单栏状态项立刻出现(最多 2 只,超出挤掉最早的)']);
+    },
+  });
+
+  /* ================= 菜单栏 ================= */
+  TD.reg({
+    id: 'menubar', group: G, title: '菜单栏状态项', h1: '菜单栏状态项',
+    lead: '常驻入口。支持固定最多 2 只、名称/代码、紧凑、轮播。⚠ MyGO 的托盘标题是纯文本(无法给局部文字着色),因此"红绿着色标题"需要选一个落地方案,请在下方预览并拍板。',
+    render() {
+      const variant = (o) => {
+        const ids = o.ids; const mode = o.mode || 'color'; const one = o.rotate ? [ids[0]] : ids;
+        const html = one.map((id) => { const s = TD.symbols[id]; const t = TD.cls(id, 'price'); const ch = t === 'up' ? '▲' : t === 'down' ? '▼' : '–'; const arrow = mode === 'mono' ? ch + ' ' : mode === 'icon' ? `<span class="ar-${t}" style="font-size:10px">${ch}</span> ` : '';
+          return `<span>${o.compact ? '' : `<span class="nm">${o.code ? s.code : s.name}</span> `}${arrow}${TD.qtext(id, 'price')} ${TD.qtext(id, 'pct')}</span>`; }).join('<span class="sep2">│</span>');
+        return `<div class="stage" style="padding:0;height:34px;border-radius:8px"><div class="mbar" style="position:relative;height:34px;justify-content:flex-end"><div class="sti ${mode !== 'color' ? 'mono-mode' : ''}">${html}</div><span class="ic">${I('wifi', 15)}</span><span>2:21</span></div></div>`;
+      };
+      const rows = [
+        ['默认:名称 + 价格 + 涨跌幅', '名称 · 价格 · 涨跌幅,涨跌着色', variant({ ids: ['sh000001'] })],
+        ['显示代码', '股票代码替代名称', variant({ ids: ['sh000001'], code: true })],
+        ['紧凑模式', '只显示价格与涨跌幅', variant({ ids: ['sh000001'], compact: true })],
+        ['固定 2 只(并列)', '用 │ 分隔,最多 2 只', variant({ ids: ['sh000001', 'sh600519'] })],
+        ['固定 2 只(轮播)', '每 5 秒切换一只,避免占用过宽', variant({ ids: ['sh000001', 'sh600519'], rotate: true })],
+        ['摸鱼模式', '涨跌色降为灰调,价格不闪', `<div style="--red:#9e7a7a;--green:#758f80;--up:#9e7a7a;--down:#758f80">${variant({ ids: ['sh000001'] })}</div>`],
+      ];
+      const opt = (id, title, desc, pros, cons, mode) => `<div class="card" style="${ST().prefs.trayMode === id ? 'border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)' : ''}"><div class="row"><b>${title}</b><span class="spacer"></span>${id === 'icon' ? '<span class="tag new">推荐默认</span>' : ''}</div>
+        <div style="margin:10px 0">${variant({ ids: ['sh000001', 'sh600519'], mode, rotate: true })}</div><p class="muted" style="font-size:12px;margin:0 0 6px">${desc}</p><div style="font-size:12px"><span class="up">＋</span> ${pros}<br><span class="down">－</span> ${cons}</div>
+        <button class="btn ${ST().prefs.trayMode === id ? 'primary' : ''}" style="margin-top:10px" data-act="set" data-k="prefs.trayMode" data-v="${id}">${ST().prefs.trayMode === id ? '✓ 已选用(桌面全景同步)' : '选用并在桌面全景预览'}</button></div>`;
+      return sec('1. 形态矩阵', '对应偏好设置 → 菜单栏 的 5 个选项。', tbl(['形态', '说明', '预览'], rows.map((r) => [`<b>${r[0]}</b>`, r[1], `<div style="min-width:330px">${r[2]}</div>`]))) +
+        sec('2. ⚠ 着色方案(需要你决策)', 'macOS 状态栏文字由系统绘制;MyGO 的 <code class="k">tray.SetTitle()</code> 只接受纯文本,系统自动按浅/深色菜单栏着色。原版的"涨红跌绿"在原生 MyGO 下有三种可行解:',
+          `<div class="grid g3">
+          ${opt('color', 'A · 整条彩色渲染图', 'Go 侧把「名称 价格 涨跌幅」用 x/image 画成彩色 PNG,作为托盘图标(非 template)。外观与原版最接近。', '与现版视觉完全一致', '需自管字体渲染、@2x、深浅色背景对比;VoiceOver 读不到文字(用 ToolTip 补);每次刷新重绘 PNG', 'color')}
+          ${opt('icon', 'C · 彩色箭头图标 + 文本标题', '托盘图标 = 红/绿小箭头(随涨跌换图,2 张预渲染 PNG),标题 = 纯文本「名称 价格 涨跌幅」(等宽字体)。', '实现简单稳定、文字可被系统读取、颜色提示仍在', '数字本身不着色;箭头颜色是唯一涨跌色信号', 'icon')}
+          ${opt('mono', 'B · 纯文本 + ▲▼', '只用 <code class="k">SetTitle</code>,用 ▲▼ 字符表达方向,颜色由系统决定(黑/白)。', '最简单、零渲染、完全原生', '无涨跌配色,识别度最低(摸鱼模式下反而合适)', 'mono')}</div>
+          <div class="note"><b>我的建议:</b>默认 <b>C</b>,同时在设置里提供「彩色渲染」(A)作为实验选项,待开发阶段再评估是否值得。你选定后我据此实现,原型里已可切换。</div>`) +
+        sec('3. 交互', '', tbl(['操作', '反馈'], [['左键点击', '切换 Popover(再次点击 / Esc / 点外部关闭)'], ['右键点击', '菜单:打开主面板 · 悬浮迷你窗 ⌥⌘F · 偏好设置 ⌘, · 检查更新… · 退出'], ['悬停', 'Tooltip:完整名称、最新价、涨跌额/幅、数据源、更新时间'], ['价格变化', '文字不闪烁(状态栏空间小),仅更新数字;保持等宽数字避免宽度抖动'], ['休市 / 无固定', '休市文字灰化;未固定任何标的时显示图表图标'], ['多只轮播', '每 5 秒淡入切换(MyGO:定时器 + signal 更新 SetTitle)']])) +
+        `<div class="stage-cap" style="margin-top:12px">${TD.statusItem({ act: 'noop' })}<span class="hint" style="margin-left:10px">上面的状态项为"当前设置"实时预览(受「偏好设置 → 菜单栏」控制)</span></div>`;
+    },
+  });
+
+  /* ================= Popover ================= */
+  TD.reg({
+    id: 'popover', group: G, title: 'Popover 速览', h1: 'Popover 速览卡片',
+    lead: '点菜单栏状态项弹出的轻量卡片:搜索 → 分组芯片 → 自选简表 → 状态栏。适合"瞄一眼"。宽度固定 344。',
+    render() {
+      const st = ST();
+      return `<div class="grid" style="grid-template-columns:372px 1fr;gap:24px"><div><div class="stage" style="padding:24px 14px;min-height:560px;display:flex;justify-content:center">${TD.popoverHtml()}</div><div class="stage-cap">↑ 完整交互(可搜索、切分组、悬停展开、右键)</div></div>
+        <div><h3 style="margin:0 0 8px">状态变体</h3><div class="grid g3" style="gap:12px;align-items:start">
+          <div><div class="stage" style="padding:14px 8px;pointer-events:none">${TD.popoverHtml({ minimal: true, query: '' })}</div><div class="stage-cap">极简模式(30 高 · 仅名称与涨跌幅)</div></div>
+          <div><div class="stage" style="padding:14px 8px;pointer-events:none">${TD.popoverHtml({ query: 'gz' })}</div><div class="stage-cap">搜索态:本地自选 + 在线结果</div></div>
+          <div><div class="stage" style="padding:14px 8px;pointer-events:none">${TD.popoverHtml({ items: [] })}</div><div class="stage-cap">分组为空</div></div></div>
+        <div style="height:18px"></div>${tbl(['区域', '行为'], [['搜索框', '输入即查:拼音首字母 / 中文 / 代码;本地自选即时匹配(≤4 条)+ 在线结果;右侧 + 添加到当前分组,已添加显示 ✓;清除按钮 / Esc 回到列表'], ['右上两个按钮', '打开主面板;开关悬浮迷你窗(⌥⌘F),开启态高亮'], ['分组芯片', '横向滚动;当前项强调色底;切换时收起已展开行'], ['自选行', '名称 + 代码 + 类型标签 | 价格 | 涨跌幅徽章;已固定显示图钉;悬停 350ms / 点击展开分时缩略图 + 今开/最高/最低/成交额;再次点击收起'], ['右键行', '固定到菜单栏 · 加入悬浮窗 · 在主面板中查看 · 删除自选'], ['状态栏', '健康点(绿/红)· 最近刷新时间 · 刷新间隔 · 当前数据源 | 偏好设置 | 退出程序']])}</div></div>` +
+        tips(['在搜索框输入 <code class="k">gzmt</code>、<code class="k">byd</code>、<code class="k">600</code> 试试拼音与代码匹配,点 + 添加', '悬停任一行 0.35 秒看展开效果;点击行固定展开', `开关「Popover 极简模式」(当前${st.prefs.popoverMinimal ? '开' : '关'}):${TD.sw('prefs.popoverMinimal')}`]);
+    },
+  });
+
+  /* ================= 主窗口 ================= */
+  TD.reg({
+    id: 'main', group: G, title: '主窗口(侧栏+详情)', h1: '主窗口:侧栏 + 详情',
+    lead: '深度查看。左侧自选分组(过滤 / 拖拽排序 / 右键 / 设置入口),右侧按品种类型展示不同详情:A 股显示五档盘口,指数显示指数概览,期货显示合约信息。',
+    enter() { ST().settings = false; },
+    render() {
+      const st = ST(); const kinds = [['sh600519', 'A 股(五档)'], ['sh000001', 'A 股指数'], ['gDJIA', '全球指数'], ['fuGC00Y', '外盘期货'], ['fuAU0', '国内期货'], ['tvXAU', '现货黄金'], ['sh588170', 'ETF']];
+      return `<div class="row wrap" style="margin-bottom:12px;gap:14px"><span class="muted">品种类型</span><div class="seg">${kinds.map(([id, t]) => `<button class="${st.sel === id && !st.settings ? 'on' : ''}" data-act="selectItem" data-arg="${id}">${t}</button>`).join('')}</div></div>
+        <div class="row wrap" style="margin-bottom:14px;gap:14px"><span class="muted">图表状态</span>${TD.seg('viewState', [['normal', '正常'], ['loading', '加载中'], ['fail', '加载失败'], ['closed', '休市'], ['empty', '未选中']])}</div>
+        ${TD.mainWindow({ height: 700 })}
+        ${sec('标注与交互规格', '', tbl(['#', '区域', '设计与交互', 'MyGO 组件'], [
+          [num(1), '窗口工具栏', '+ 添加自选(弹出搜索层)· 管理分组(sheet)· 显示/隐藏侧栏;图标按钮聚焦无蓝色焦点环', 'ui.Toolbar · ui.Popover · ui.Dialog'],
+          [num(2), '过滤框', '过滤名称/代码/拼音;有内容时出现清除按钮,过滤态下禁用拖拽排序;无结果显示空提示', 'ui.SearchField'],
+          [num(3), '分组头', '名称 + 数量;右键:重命名… · 设为当前添加分组 · 删除分组(至少保留 1 个)', 'ui.SidebarSection · Element.ContextMenu'],
+          [num(4), '自选行', '名称(+图钉)/代码 | 价格 / 涨跌幅,涨跌着色;选中=强调色底白字,窗口失焦=灰底;价格变动行闪色;<b>拖拽</b>排序(组内/跨组);右键:固定 · 悬浮窗 · 置顶 · 移到末尾 · 移动到分组 · 删除', 'ui.SidebarItem · Drag/OnDrop'],
+          [num(5), '设置玻璃钮', '左下角 30pt 玻璃圆钮,不占行;有新版本右上红点;⌘, 全局打开', 'glass 插件 · ui.Button'],
+          [num(6), '价格区', '46pt 大价格 + 涨跌额/幅;右侧行情时间 + 数据源;价格变化闪色', 'ui.Text · s.Dynamic'],
+          [num(7), '统计格', '4 列;只展示有数据的字段;最高/最低/今开按相对昨收着色', 'Grid(s.Columns/Repeat)'],
+          [num(8), '图表切换', '分时 / 日K / 周K / 月K;悬停十字光标;切换品种自动回到分时;失败显示重试', 'ui.Segmented · ui/chart'],
+          [num(9), '右侧面板', '宽 236:A 股/ETF=五档盘口 + 买卖盘占比条;指数=概览(区间位置、较开盘、振幅、交易时段、数据源);期货=合约信息', 'ui.Column + 自绘条'],
+        ]))}`;
+    },
+  });
+
+  /* ================= 偏好设置 ================= */
+  TD.reg({
+    id: 'settings', group: G, title: '偏好设置', h1: '偏好设置',
+    lead: '保留原版「分组式表单」结构与全部设置项,新增顶部粘性「快速跳转」。所有开关实时生效(拖动「背景不透明度」可看到悬浮窗预览同步变化)。',
+    enter() { ST().settings = true; },
+    render() {
+      const st = ST(); st.settings = true;
+      return `<div class="grid" style="grid-template-columns:minmax(0,1fr) 330px;gap:20px;align-items:start"><div>${TD.mainWindow({ height: 760 })}</div>
+        <div><div class="card" style="position:sticky;top:70px"><b>实时预览区</b><p class="muted" style="font-size:12px;margin:4px 0 12px">改动设置时,观察这里的变化</p>
+          <div class="stage" style="padding:14px;display:grid;gap:12px;justify-items:start"><div style="width:100%;border-radius:8px;overflow:hidden"><div class="mbar" style="position:relative;justify-content:flex-end;height:28px">${TD.statusItem({ act: 'noop' })}</div></div>${TD.floatHtml({ static: true })}</div>
+          <p class="hint" style="margin-top:12px">菜单栏状态项与悬浮窗随设置同步</p>
+          <hr style="border:0;border-top:.5px solid var(--sep);margin:14px 0"><b>演示用快捷入口</b><div class="col" style="margin-top:8px">
+          <button class="btn" data-act="jump" data-arg="sec-src">看数据源状态与故障模拟</button><button class="btn" data-act="jump" data-arg="sec-update">看软件更新区域</button><button class="btn" data-act="toggle" data-k="prefs.floatingVisible">${st.prefs.floatingVisible ? '关闭' : '打开'}悬浮窗(设置同步)</button></div></div></div></div>` +
+        sec('设置项清单', '', tbl(['分区', '设置项', '默认', '影响范围'], [
+          ['刷新', '交易时段刷新间隔 3/5/10 秒', '3', '调度器;午休固定 1 分钟,休市不轮询;睡眠/锁屏/屏保暂停;低电量/高热间隔翻倍'],
+          ['外观', '红涨绿跌 / 摸鱼模式(⌥⌘M)/ 主题', '开 / 关 / 跟随系统', '全局语义色;摸鱼模式不进入备份'],
+          ['菜单栏', '标识(名称/代码)· 紧凑 · 轮播 · 固定(≤2)· Popover 极简', '名称 / 关 / 关 / 上证指数 / 关', '状态项与 Popover'],
+          ['悬浮窗', '显示 · 形态 · 不透明度 30–100% · 移出淡化 · 穿透锁定 · 监控标的', '关 / 列表 / 85% / 开 / 关 / 空', '悬浮窗;穿透锁定用 ⌥⌘L 解除'],
+          ['通用', '开机自启 · 全局快捷键(只读说明)', '关', '登录项;快捷键<b>新增可录制</b>(优化项)'],
+          ['数据源', '各源延迟 / 成功率 / 熔断状态(只读)', '—', '新增「模拟故障」仅用于原型演示'],
+          ['备份', '导出 / 导入(合并或替换,可选含偏好)', '—', '自选与偏好 JSON'], ['更新', '自动检查 · 检查 / 安装 / 跳过', '开', 'MyGO Updater'], ['关于', '版本 · 作者 · 简介 · 协议 · 项目地址', '—', '—'],
+        ])) +
+        `<div class="note"><b>相对原版的体验优化(请确认):</b>① 顶部「快速跳转」粘性芯片,长表单不再要滚动找项;② 快捷键由只读文字改为可点击录制(ui.ShortcutRecorder),并检测冲突;③ 备份导入错误给出原因与处理建议;④ 删除非空分组前二次确认。</div>`;
+    },
+  });
+
+  /* ================= 悬浮迷你窗 ================= */
+  TD.reg({
+    id: 'floating', group: G, title: '悬浮迷你窗', h1: '悬浮迷你窗',
+    lead: '始终置顶的毛玻璃小窗,三种形态:胶囊(单只轮换)、迷你列表(悬停行展开分时)、卡片(大价格 + 走势)。鼠标悬停出现「分类」与「关闭」,分类面板在左侧滑出。',
+    render() {
+      const p = ST().prefs; const cap = (title, html, desc) => `<div><div class="stage" style="min-height:210px;display:flex;align-items:center;justify-content:center;padding:20px 10px">${html}</div><div class="stage-cap"><b>${title}</b> · ${desc}</div></div>`;
+      return `<div class="row" style="margin-bottom:14px;gap:14px"><span class="muted">当前形态</span>${TD.seg('prefs.floatingStyle', [['capsule', '胶囊'], ['list', '迷你列表'], ['card', '卡片']])}<span class="muted">不透明度</span><input type="range" class="slider" min="30" max="100" value="${p.opacity}" data-bind="prefs.opacity" data-live="1" data-unit="%" style="width:150px"><span class="num muted" data-val="prefs.opacity">${p.opacity}%</span><span class="muted">淡化</span>${TD.sw('prefs.fade')}<span class="muted">穿透锁定</span>${TD.sw('prefs.clickThrough')}</div>
+        <div class="grid g3">${cap('胶囊 232×34', TD.floatHtml({ style: 'capsule', static: true }), '点击轮换下一只;双击打开详情')}${cap('迷你列表 280 × n×30', TD.floatHtml({ style: 'list', static: true }), '悬停行 250ms 后展开分时 + 4 项统计')}${cap('卡片 206×132', TD.floatHtml({ style: 'card', static: true }), '点击轮换,双击打开详情')}</div>
+        <h3 style="margin:22px 0 8px">完整交互(分类面板)</h3><div class="stage" style="min-height:300px;display:flex;align-items:flex-start;justify-content:center;padding-top:40px">${TD.floatHtml()}</div>
+        <div class="stage-cap">将鼠标移到悬浮窗上 → 右上出现「分类」「关闭」→ 点「分类」→ 左侧滑出面板(默认 / 全部 / 各分组,当前项打勾并显示数量)→ 可连续切换,鼠标离开 0.6 秒后自动收起。选择会被记住,与主面板的分组选择互不影响。</div>` +
+        sec('规格', '', tbl(['项', '说明'], [['置顶 / 无边框', 'Frameless + Transparent + AlwaysOnTop,圆角 12,0.5px 白 16% 描边;不出现在 Dock / Cmd-Tab'], ['材质', 'macOS 26 Liquid Glass(VibrancyGlassClear);低版本磨砂;不透明度由设置决定'], ['拖动与记忆', '整体可拖动(拖空白区),位置(左上角锚点)持久化,下次启动恢复'], ['淡化', '鼠标移出后不透明度 72%;可关'], ['穿透锁定', 'IgnoreMouseEvents=true,点击穿过窗口;⌥⌘L 解除(锁定态用虚线描边提示)'], ['监控标的', '优先「手动勾选」,否则跟随分组;分类面板可切换 默认 / 全部 / 分组;最多 8 行'], ['双击行 / 卡片', '打开主窗口并定位到该品种'], ['右键', '形态 ▸ · 穿透锁定 · 移出后淡化 · 打开主面板 · 偏好设置 · 关闭悬浮窗'], ['空态', '「暂无标的,请先添加自选」/「该分类暂无标的」'], ['老板键 ⌥⌘H', '一键隐藏 / 恢复所有窗口(含悬浮窗)']])) +
+        `<div class="note">${p.clickThrough ? '当前已开启穿透锁定:列表中的虚线描边即锁定提示(原型里仍可操作,真实应用中点击会穿透)。' : '提示:打开「穿透锁定」可预览锁定态的描边。'}</div>`;
+    },
+  });
+
+  /* ================= 弹层与对话框 ================= */
+  TD.reg({
+    id: 'overlays', group: G, title: '弹层与对话框', h1: '弹层、对话框与菜单',
+    lead: '点击下面的按钮在页面上打开真实弹层(Esc 或点遮罩关闭)。所有弹层规格与 MyGO 的 Dialog / AlertDialog / Popover / ContextMenu / Toast 一一对应。',
+    render() {
+      const b = (act, text, extra = '') => `<button class="btn" data-act="${act}" ${extra}>${text}</button>`;
+      return `<div class="grid g2">
+        <div class="card"><b>管理分组 · Sheet</b><p class="muted" style="font-size:12px">新建 / 重命名(行内直接编辑)/ 删除 / 拖拽排序;至少保留一个分组。</p>${b('openGroups', '打开管理分组')}</div>
+        <div class="card"><b>重命名分组 · Alert</b><p class="muted" style="font-size:12px">单行输入 + 取消/确定;Enter 确认,Esc 取消。</p>${b('askRename', '重命名「自选A」', 'data-arg="g1"')}</div>
+        <div class="card"><b>删除分组 · 破坏性 Alert</b><p class="muted" style="font-size:12px">非空分组二次确认(新增);删除按钮为危险红色。</p>${b('askDelGroup', '删除「期货」分组', 'data-arg="g4"')}</div>
+        <div class="card"><b>导入备份 · Dialog</b><p class="muted" style="font-size:12px">选择文件后展示摘要,选择 合并 / 替换,可选含偏好设置。</p>${b('importBackup', '打开导入对话框')}</div>
+        <div class="card"><b>Toast 反馈</b><p class="muted" style="font-size:12px">操作结果:添加、移动、固定、导出…</p>${b('toast', '触发 Toast', 'data-arg="已添加「宁德时代」到「自选A」"')}</div>
+        <div class="card"><b>右键菜单</b><p class="muted" style="font-size:12px">在下面的示例行上右键。</p><div class="srow" data-ctx="item:sh600519" style="background:var(--card)"><div class="l"><div class="nm">贵州茅台</div><div class="cd">600519</div></div><div class="r">${TD.qtext('sh600519', 'price')}<small>${TD.qtext('sh600519', 'pct')}</small></div></div></div></div>` +
+        sec('规格', '', tbl(['类型', '尺寸 / 规则', '关闭方式'], [['Sheet(管理分组)', '380×420,标题栏右侧「完成」(默认按钮,Enter),底部新建输入', 'Esc / 完成 / 点遮罩'], ['Alert(重命名)', '宽 280,居中标题 + 说明 + 输入 + 双按钮', 'Esc=取消;点遮罩不关闭'], ['Alert(破坏性)', '主按钮危险色且不是默认按钮;Enter 触发"取消"更安全', 'Esc=取消'], ['Dialog(导入)', '宽 420,摘要卡 + 单选 + 复选 + 底部按钮', 'Esc / 取消'], ['Popover(添加自选)', '宽 340,头部选分组 + 搜索框 + 300 高结果区;打开即聚焦', '点外部 / Esc'], ['菜单', '圆角 10,毛玻璃;选中行强调色;子菜单向右展开;危险项红色', '选择后 / 点外部 / Esc'], ['Toast', '底部居中,2.6s', '自动']])) + TD.modalHtml('site');
+    },
+  });
+
+  /* ================= 更新流程 ================= */
+  TD.reg({
+    id: 'update', group: G, title: '在线更新', h1: '在线更新流程与界面',
+    lead: '原版自写了 GitHub Release 下载 + SHA-256 + 代码签名 + 脚本替换。MyGO 自带带签名的 Updater 与 Sparkle 风格更新窗口,重构后直接使用它,删除自研安装脚本。',
+    render() {
+      const states = [['idle', '空闲'], ['checking', '检查中'], ['upToDate', '已是最新'], ['available', '发现新版本'], ['downloading', '下载中'], ['verifying', '校验中'], ['installing', '安装中'], ['failed', '失败']];
+      const save = ST().update; const tiles = states.map(([s, t]) => { ST().update = { s, p: 46, skipped: save.skipped }; const h = TD.updateRows(); return `<div class="state-tile"><h5>${t}</h5><div style="padding:0"><div class="fgrp" style="border-radius:0">${h}</div></div></div>`; }).join(''); ST().update = save;
+      return `<div class="steps" style="margin-bottom:8px"><div class="step start"><b>检查</b>启动后 + 每 6 小时;或手动</div><span class="arrow">→</span><div class="step"><b>发现新版本</b>展示说明(Markdown)</div><span class="arrow">→</span><div class="step"><b>下载</b>进度条</div><span class="arrow">→</span><div class="step"><b>校验</b>签名(Ed25519)</div><span class="arrow">→</span><div class="step"><b>替换并重启</b>失败回滚</div><span class="arrow">→</span><div class="step end"><b>完成</b></div></div>
+        <div class="row" style="margin:14px 0">${TD.sw('prefs.autoUpdate')}<span>自动检查更新</span><span class="spacer"></span><button class="btn primary" data-act="checkUpdate">走一遍真实流程(设置页内)</button></div>
+        <h3 style="margin:18px 0 8px">设置页里的 8 种状态</h3><div class="grid g2">${tiles}</div>
+        <h3 style="margin:22px 0 8px">更新窗口(updater.Plugin,Sparkle 风格)</h3><div class="stage" style="display:flex;justify-content:center;padding:36px"><div class="win" style="width:520px"><div class="win-bar"><div class="tl"><i></i><i></i><i></i></div><span class="win-title">软件更新</span></div><div style="padding:22px;display:flex;gap:18px"><div style="width:64px;height:64px;border-radius:15px;background:linear-gradient(135deg,#ff5e57,#ff9500);display:grid;place-items:center;color:#fff;font-weight:800;font-size:22px;flex:none">TD</div><div style="flex:1"><b style="font-size:15px">TrendDash ${TD.newVersion} 现已推出</b><div class="muted" style="margin:4px 0 10px">您当前使用的是 ${TD.version}。</div><div class="notes-box" style="margin:0 0 14px;max-height:120px"><b>更新说明</b><br>• 原生 MyGO 重构,内存降低约 60%<br>• 分时图与 K 线改用 GPU 自绘<br>• 悬浮窗分类面板展开不再抖动</div><div class="row"><button class="btn">跳过此版本</button><button class="btn">稍后提醒</button><span class="spacer"></span><button class="btn primary">安装并重启</button></div></div></div></div></div>` +
+        tips(['点击「走一遍真实流程」后,到「偏好设置」页观察:检查 → 发现新版本 → 安装(下载进度 → 校验 → 安装)', '侧栏左下角齿轮的红点在"发现新版本"时出现']);
+    },
+  });
+
+  /* ================= 异常与边界 ================= */
+  TD.reg({
+    id: 'states', group: G, title: '异常与边界状态', h1: '异常、空与边界状态',
+    lead: '把"不是正常行情"的所有情形集中设计:休市、全部数据源失败、离线、睡眠暂停、首次使用空自选、搜索无结果、导入错误、老板键。',
+    render() {
+      const tile = (t, body) => `<div class="state-tile"><h5>${t}</h5><div>${body}</div></div>`;
+      const foot = (dot, txt) => `<div class="pop-foot" style="border:.5px solid var(--sep);border-radius:8px"><span class="dot ${dot}"></span>${txt}</div>`;
+      return `<div class="grid g3">
+        ${tile('① 休市', `<div class="row"><b style="font-size:20px" class="num up">1312.97</b><span class="tag">已收盘</span></div><div class="muted" style="font-size:12px;margin-top:6px">时间显示「已收盘 15:00:00 · 休市」;不再轮询,菜单栏文字灰化;图表保留当日走势。</div>`)}
+        ${tile('② 数据源全部熔断', foot('bad', '行情暂不可用 · 3 秒后重试') + `<div class="muted" style="font-size:12px;margin-top:8px">全部熔断时 fail-open(仍尝试请求);界面保留最后一次数据并打灰,状态栏红点。</div>`)}
+        ${tile('③ 离线', foot('', '离线 · 显示 14:32:10 的数据') + `<div class="muted" style="font-size:12px;margin-top:8px">网络恢复自动刷新;菜单栏时间戳淡化。</div>`)}
+        ${tile('④ 睡眠 / 锁屏 / 屏保', foot('warn', '已暂停(锁屏)· 解锁后立即刷新') + `<div class="muted" style="font-size:12px;margin-top:8px">调度器暂停;低电量 / 高热时刷新间隔翻倍并在状态栏提示「省电」。</div>`)}
+        ${tile('⑤ 首次使用 · 空自选', `<div style="text-align:center;padding:6px 0">${I('star', 30)}<div style="margin:6px 0 10px">还没有自选</div><div class="row wrap" style="justify-content:center"><span class="chip">+ 上证指数</span><span class="chip">+ 纳斯达克</span><span class="chip">+ 纽约金</span></div></div><div class="muted" style="font-size:12px">默认预置「自选A / 贵金属 / 全球指数」三个分组;上证指数默认固定到菜单栏,装完即见行情。</div>`)}
+        ${tile('⑥ 搜索无结果', `<div class="pop-empty" style="height:auto;padding:6px 0">${I('search', 22)}<br>没有找到「zzzz」<br><span class="faint">试试拼音首字母(GZMT)、中文名或 6 位代码</span></div>`)}
+        ${tile('⑦ 分时加载失败', `<div style="text-align:center;color:var(--t2);padding:4px 0">${I('warn', 22)}<br>分时加载失败<br><span class="faint" style="font-size:11px">2 / 4 / 8 / 16 / 20 秒指数退避自动重试</span><br><button class="btn sm" style="margin-top:6px">立即重试</button></div>`)}
+        ${tile('⑧ 无成交量 / 无字段', `<div class="muted" style="font-size:12.5px">韩国指数等免费源没有成交量:统计格与量能区<b>整块隐藏</b>,不显示「--」。</div>`)}
+        ${tile('⑨ 老板键 ⌥⌘H', `<div class="muted" style="font-size:12.5px;margin-bottom:8px">一键隐藏所有窗口(含悬浮窗、Popover、Dock 图标),再按一次恢复原位。</div><button class="btn" data-act="bossDemo">演示:按下老板键</button>`)}
+        </div>` +
+        sec('导入备份错误提示', '点击按钮会跳到偏好设置页,在「备份与迁移」里看到对应提示。', `<div class="row wrap">${[['notbackup', '不是备份文件'], ['newer', '来自更新版本'], ['big', '文件过大'], ['ok', '成功(含忽略项)']].map(([k, t]) => `<button class="btn" data-act="setBackupMsg" data-arg="${k}">${t}</button>`).join('')}</div>`) +
+        sec('数据源高可用 · 故障模拟器', '点「模拟故障」让某个数据源持续失败:连续 3 次失败 → 熔断 30 秒 → 半开探测 → 恢复;"当前"标记会自动切到下一个最优源。', `<div class="fgrp" data-prov-list style="max-width:760px">${TD.provHtml()}</div><div class="note" style="max-width:760px"><b>路由算法(沿用现版):</b>能力过滤 → 覆盖度排序 → 健康评分 latency×(1+5×failureRate) 升序 → 熔断 → 首选源 1.2 秒未返回则对冲请求 → 数据校验(prevClose&gt;0、分时非空)→ 缺失品种最多 3 轮补查。</div>`);
+    },
+  });
+  TD.actions.bossDemo = () => {
+    const o = document.createElement('div'); o.className = 'backdrop fixed'; o.style.cssText = 'background:#000;flex-direction:column;color:#888;font-size:13px;gap:8px'; o.innerHTML = '<div>⌥⌘H 老板键已触发:所有窗口、悬浮窗与菜单栏文字已隐藏</div><div style="font-size:11px">点击任意处 / 再按 ⌥⌘H 恢复</div>'; o.onclick = () => o.remove(); document.body.appendChild(o);
+  };
+})();

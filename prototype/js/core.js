@@ -1,0 +1,340 @@
+/* ==========================================================
+   core.js — 原型核心:全局状态、模拟行情、数据源路由模拟、
+   右键菜单 / Toast / 动作分发等基础设施
+   ========================================================== */
+(function () {
+  'use strict';
+  const TD = (window.TD = { pages: {}, actions: {}, nav: [], ctxMenus: {}, mounts: [] });
+
+  // 注册页面:{id, group, title, h1, lead, render(), mount(root), enter()}
+  TD.reg = (p) => { TD.pages[p.id] = p; TD.nav.push(p); };
+
+  /* ---------- 基础工具 ---------- */
+  TD.$ = (s, r = document) => r.querySelector(s);
+  TD.$$ = (s, r = document) => [...r.querySelectorAll(s)];
+  TD.esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const hash = (str) => { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const rng = (seed) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; };
+  TD.hash = hash; TD.rng = rng;
+
+  /* ---------- 内联图标(SF Symbols 风格的线性简化版) ---------- */
+  const IC = {
+    plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
+    sidebar: '<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9.5 4.5v15"/>',
+    foldergear: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>',
+    folder: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    pin: '<path d="M9 4h6l-1 5 3 3H7l3-3zM12 12v8"/>', window: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9.5h18"/>',
+    windows: '<rect x="8" y="8" width="13" height="11" rx="2"/><path d="M5 15V7a2 2 0 0 1 2-2h8"/>',
+    star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9-4.3-4.1 5.9-.8z"/>',
+    chevr: '<path d="m9 6 6 6-6 6"/>', chevd: '<path d="m6 9 6 6 6-6"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    antenna: '<circle cx="12" cy="12" r="1.5"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    eyeoff: '<path d="M3 3l18 18M10.6 5.2A9.5 9.5 0 0 1 21 12a14 14 0 0 1-3 3.8M6.6 6.7A14 14 0 0 0 3 12c1.8 3.6 5.2 6 9 6a9 9 0 0 0 3.2-.6"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14-4.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4.5L20 15M20 20v-5h-5"/>',
+    download: '<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/>', upload: '<path d="M12 15V4M7.5 8 12 3.5 16.5 8M5 19.5h14"/>',
+    chart: '<path d="M4 19V5M4 19h16M8 15l3-4 3 2.5 4-6"/>', bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/>',
+    grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/>', warn: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.1"/>',
+    wifi: '<path d="M3 9.5a14 14 0 0 1 18 0M6 13a9.5 9.5 0 0 1 12 0M9 16.5a5 5 0 0 1 6 0M12 20v.1"/>', battery: '<rect x="3" y="8" width="16" height="9" rx="2.5"/><path d="M21 11v3"/>',
+    keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.1M9.5 10h.1M13 10h.1M16.5 10h.1M7 14.5h10"/>',
+    cursor: '<path d="m5 3 14 8-6 1.6L10 19z"/>', fish: '<path d="M3 12c3-5 9-6 14-2l4-3v10l-4-3c-5 4-11 3-14-2z"/><path d="M15 11.5h.1"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', db: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
+    shield: '<path d="M12 3 4.5 6v6c0 4.5 3 7.5 7.5 9 4.5-1.500 7.5-4.500 7.5-9V6z"/>', box: '<path d="m12 3 8.5 4.5v9L12 21l-8.5-4.5v-9zM12 12l8.5-4.5M12 12v9M12 12 3.5 7.5"/>',
+  };
+  TD.icon = (n, size) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"${size ? ` style="width:${size}px;height:${size}px"` : ''}>${IC[n] || ''}</svg>`;
+
+  /* ---------- 品种数据(取自 README 的覆盖品种,数值为模拟) ---------- */
+  // 横轴:segs = [起点分钟, 持续分钟] 的连续交易时段,与 ARCHITECTURE 中 MinuteAxis 一致
+  const AXES = {
+    cn: { n: 240, segs: [[570, 120], [780, 120]], ticks: [[0, '09:30'], [60, '10:30'], [120, '11:30/13:00'], [180, '14:00'], [239, '15:00']], sess: ['09:30 – 11:30', '13:00 – 15:00'] },
+    us: { n: 390, segs: [[570, 390]], ticks: [[0, '09:30'], [130, '11:40'], [260, '13:50'], [389, '16:00']], sess: ['09:30 – 16:00(交易所当地时间)'] },
+    asia: { n: 360, segs: [[540, 360]], ticks: [[0, '09:00'], [120, '11:00'], [240, '13:00'], [359, '15:00']], sess: ['09:00 – 15:00(交易所当地时间)'] },
+    gfut: { n: 1380, segs: [[360, 1380]], ticks: [[0, '06:00'], [360, '12:00'], [720, '18:00'], [1080, '00:00'], [1379, '05:00']], sess: ['06:00 – 05:00(次日)'] },
+    cnfut: { n: 555, segs: [[1260, 330], [540, 75], [630, 60], [810, 90]], ticks: [[0, '21:00'], [120, '23:00'], [330, '09:00'], [405, '10:30'], [465, '13:30'], [554, '15:00']], sess: ['21:00 – 02:30', '09:00 – 10:15', '10:30 – 11:30', '13:30 – 15:00'] },
+  };
+  TD.AXES = AXES;
+  TD.timeAt = (ax, i) => { let t = i; for (const [s, l] of ax.segs) { if (t < l) { const m = (s + t) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); } t -= l; } return '--:--'; };
+
+  // [id, 名称, 代码, 市场标签, 类型, 横轴, 昨收/昨结, 涨跌幅%, 小数位, 拼音首字母, 附加]
+  const SYM_DEF = [
+    ['sh600519', '贵州茅台', '600519', 'SH', 'stock', 'cn', 1286.0, 2.1, 2, 'GZMT', { vol: '5.77万手', amt: '75.38亿', turn: '0.46%', src: '新浪' }],
+    ['sh000001', '上证指数', '000001', 'SH', 'cnindex', 'cn', 3767.4, -1.59, 2, 'SZZS', { vol: '3.21亿手', amt: '5382亿', src: '腾讯' }],
+    ['sz399001', '深证成指', '399001', 'SZ', 'cnindex', 'cn', 12110.2, -2.43, 2, 'SZCZ', { vol: '4.87亿手', amt: '7106亿', src: '腾讯' }],
+    ['sz399006', '创业板指', '399006', 'SZ', 'cnindex', 'cn', 2867.0, -2.92, 2, 'CYBZ', { vol: '1.62亿手', amt: '3128亿', src: '腾讯' }],
+    ['sh000300', '沪深300', '000300', 'SH', 'cnindex', 'cn', 4217.9, -1.23, 2, 'HS300', { vol: '1.04亿手', amt: '2896亿', src: '腾讯' }],
+    ['sh588170', '科创半导体', '588170', 'SH', 'etf', 'cn', 0.84, -0.24, 3, 'KCBDT', { vol: '82.4万手', amt: '6.9亿', turn: '3.20%', src: '腾讯' }],
+    ['fuGC00Y', '纽约金', 'GC00Y', 'COMEX', 'future', 'gfut', 4107.9, 1.69, 1, 'NYJ', { vol: '--', oi: '--', src: '新浪', fill: 0.8, ex: 'COMEX' }],
+    ['fuXAU', '伦敦金', 'XAU', 'LME', 'future', 'gfut', 4098.4, 1.52, 1, 'LDJ', { vol: '--', src: '新浪', fill: 0.8, ex: '伦敦' }],
+    ['fuSI00Y', '纽约银', 'SI00Y', 'COMEX', 'future', 'gfut', 54.82, 2.31, 3, 'NYY', { vol: '--', src: '新浪', fill: 0.8, ex: 'COMEX' }],
+    ['fuXAG', '伦敦银', 'XAG', 'LME', 'future', 'gfut', 54.1, 2.05, 3, 'LDY', { vol: '--', src: '新浪', fill: 0.8, ex: '伦敦' }],
+    ['fuAU0', '沪金主连', 'AU0', 'SHFE', 'future', 'cnfut', 962.38, 0.86, 2, 'HJZL', { vol: '31.2万手', oi: '19.6万手', src: '东财', fill: 1, ex: '上期所' }],
+    ['fuAG0', '沪银主连', 'AG0', 'SHFE', 'future', 'cnfut', 12340, 1.21, 0, 'HYZL', { vol: '88.7万手', oi: '61.0万手', src: '东财', fill: 1, ex: '上期所' }],
+    ['tvXAU', '现货黄金', 'XAU/USD', 'TV', 'future', 'gfut', 4101.2, 1.58, 2, 'XHHJ', { vol: 'tick量', src: 'TradingView', fill: 0.8, ex: 'TradingView' }],
+    ['gDJIA', '道琼斯', 'DJIA', '美股', 'gindex', 'us', 51621.48, 0.89, 2, 'DQS', { vol: '2.98亿股', src: '东财', fill: 0.62 }],
+    ['gIXIC', '纳斯达克', 'IXIC', '美股', 'gindex', 'us', 24310.5, 1.24, 2, 'NSDK', { vol: '49.7亿股', src: '东财', fill: 0.62 }],
+    ['gSPX', '标普500', 'SPX', '美股', 'gindex', 'us', 7102.3, 0.76, 2, 'BP500', { vol: '27.1亿股', src: '东财', fill: 0.62 }],
+    ['gN225', '日经225', 'N225', '日本', 'gindex', 'asia', 49210.6, -0.58, 2, 'RJ225', { vol: '9.4亿股', src: '东财' }],
+    ['gKS11', '韩国KOSPI', 'KS11', '韩国', 'gindex', 'asia', 4120.5, 0.32, 2, 'KOSPI', { vol: '--', src: '雅虎' }],
+    ['gKQ11', '韩国KOSDAQ', 'KQ11', '韩国', 'gindex', 'asia', 962.4, -0.41, 2, 'KOSDAQ', { vol: '--', src: '雅虎' }],
+    ['fuCU0', '沪铜', 'CU0', 'SHFE', 'future', 'cnfut', 98760, 0.62, 0, 'HT', { vol: '24.8万手', oi: '19.1万手', src: '东财', ex: '上期所' }],
+    ['fuLCPT', '伦铜', 'LCPT', 'LME', 'future', 'gfut', 12650, 0.41, 1, 'LT', { vol: '--', src: '新浪', fill: 0.8, ex: 'LME' }],
+    ['fuHG00Y', 'COMEX铜', 'HG00Y', 'COMEX', 'future', 'gfut', 5.842, 0.55, 3, 'COMEXT', { vol: '--', src: '新浪', fill: 0.8, ex: 'COMEX' }],
+    ['fuJM0', '焦煤', 'JM0', 'DCE', 'future', 'cnfut', 1320.5, -0.88, 1, 'JM', { vol: '112.6万手', oi: '58.2万手', src: '东财', ex: '大商所' }],
+    ['fuJ0', '焦炭', 'J0', 'DCE', 'future', 'cnfut', 1910.0, -0.52, 1, 'JT', { vol: '18.4万手', oi: '4.2万手', src: '东财', ex: '大商所' }],
+    // 以下为"可搜索添加"的目录(默认不在自选里)
+    ['sz300750', '宁德时代', '300750', 'SZ', 'stock', 'cn', 268.4, 1.2, 2, 'NDSD', { vol: '18.2万手', amt: '49.3亿', turn: '0.41%', src: '腾讯' }],
+    ['sh600036', '招商银行', '600036', 'SH', 'stock', 'cn', 42.15, 0.34, 2, 'ZSYH', { vol: '42.6万手', amt: '18.0亿', turn: '0.17%', src: '腾讯' }],
+    ['sz002594', '比亚迪', '002594', 'SZ', 'stock', 'cn', 312.8, -0.72, 2, 'BYD', { vol: '21.4万手', amt: '66.9亿', turn: '0.74%', src: '腾讯' }],
+    ['sh601318', '中国平安', '601318', 'SH', 'stock', 'cn', 58.9, 0.51, 2, 'ZGPA', { vol: '38.1万手', amt: '22.4亿', turn: '0.35%', src: '腾讯' }],
+    ['sz000858', '五粮液', '000858', 'SZ', 'stock', 'cn', 121.4, 1.05, 2, 'WLY', { vol: '12.9万手', amt: '15.7亿', turn: '0.34%', src: '腾讯' }],
+    ['gDAX', '德国DAX30', 'DAX30', '德国', 'gindex', 'asia', 24850.1, 0.28, 2, 'DGDAX30', { vol: '--', src: '雅虎' }],
+    ['gUKX', '英国富时100', 'UKX', '英国', 'gindex', 'asia', 9120.7, -0.12, 2, 'YGFS100', { vol: '--', src: '雅虎' }],
+    ['gCAC', '法国CAC40', 'CAC40', '法国', 'gindex', 'asia', 8210.3, 0.09, 2, 'FGCAC40', { vol: '--', src: '雅虎' }],
+    ['fuCL00Y', '纽约原油', 'CL00Y', 'NYMEX', 'future', 'gfut', 68.42, -1.1, 2, 'NYYY', { vol: '--', src: '新浪', fill: 0.8, ex: 'NYMEX' }],
+  ];
+  TD.symbols = {};
+  SYM_DEF.forEach((d) => { TD.symbols[d[0]] = { id: d[0], name: d[1], code: d[2], mkt: d[3], kind: d[4], axis: d[5], prev: d[6], pct0: d[7], dec: d[8], py: d[9], ...d[10] }; });
+  TD.kindTag = (s) => ({ etf: 'ETF', cnindex: '指数', gindex: '指数', future: '期货' }[s.kind] || '');
+  TD.defaultGroups = () => ([
+    { id: 'g1', name: '自选A', items: ['sh600519', 'sh000001', 'sz399001', 'sz399006', 'sh000300', 'sh588170'] },
+    { id: 'g2', name: '贵金属', items: ['fuGC00Y', 'fuXAU', 'fuSI00Y', 'fuXAG', 'fuAU0', 'fuAG0', 'tvXAU'] },
+    { id: 'g3', name: '全球指数', items: ['gDJIA', 'gIXIC', 'gSPX', 'gN225', 'gKS11', 'gKQ11'] },
+    { id: 'g4', name: '期货', items: ['fuCU0', 'fuLCPT', 'fuHG00Y', 'fuJM0', 'fuJ0'] },
+  ]);
+
+  /* ---------- 全局状态(持久化到 localStorage,便于反复评审) ---------- */
+  const defaults = () => ({
+    theme: 'light', redUp: true, stealth: false, live: true, page: 'overview',
+    prefs: {
+      refresh: 3, label: 'name', compact: false, rotate: true, pinned: ['sh000001', 'sh600519'], popoverMinimal: false,
+      floatingVisible: true, floatingStyle: 'list', floatingSymbols: ['sh000001', 'sz399001', 'sz399006', 'sh000300', 'sh588170'], floatingGroup: null,
+      opacity: 85, fade: true, clickThrough: false, autoUpdate: true, launchAtLogin: true, trayMode: 'color',
+    },
+    groups: TD.defaultGroups(),
+    sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,
+    pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false }, addGroupId: 'g1', addQuery: '',
+    update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
+  });
+  const KEY = 'td-proto-v1';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { /* 忽略 */ }
+  TD.state = Object.assign(defaults(), saved.persist || {});
+  TD.state.prefs = Object.assign(defaults().prefs, (saved.persist || {}).prefs || {});
+  TD.save = () => {
+    const s = TD.state; const persist = { theme: s.theme, redUp: s.redUp, stealth: s.stealth, live: s.live, prefs: s.prefs, groups: s.groups };
+    try { localStorage.setItem(KEY, JSON.stringify({ persist })); } catch (e) { /* 忽略 */ }
+  };
+  TD.reset = () => { try { localStorage.removeItem(KEY); } catch (e) { /* 忽略 */ } location.reload(); };
+  const setPath = (o, path, v) => { const ks = path.split('.'); let t = o; ks.slice(0, -1).forEach((k) => (t = t[k])); t[ks[ks.length - 1]] = v; };
+  const getPath = (o, path) => path.split('.').reduce((t, k) => (t == null ? t : t[k]), o);
+  TD.get = (path) => getPath(TD.state, path);
+  TD.applyBody = () => {
+    const b = document.body, s = TD.state;
+    b.dataset.theme = s.theme; b.dataset.redup = String(s.redUp); b.dataset.stealth = String(s.stealth);
+    document.documentElement.style.setProperty('--float-opacity', s.prefs.opacity / 100);
+  };
+  // 设置值:silent 时不触发整页重绘(例如拖动滑块)
+  TD.set = (path, v, silent) => {
+    setPath(TD.state, path, v); TD.save(); TD.applyBody();
+    if (path === 'prefs.refresh' || path === 'live') TD.restartTicker();
+    if (!silent) TD.render();
+  };
+  TD.render = () => TD._render && TD._render();
+  const parse = (v) => (v === 'true' ? true : v === 'false' ? false : v === 'null' ? null : v !== '' && !isNaN(v) ? Number(v) : v);
+  TD.parse = parse;
+
+  /* ---------- 自选操作 ---------- */
+  TD.allItems = () => TD.state.groups.flatMap((g) => g.items);
+  TD.groupOf = (id) => TD.state.groups.find((g) => g.items.includes(id));
+  TD.removeItem = (id) => { TD.state.groups.forEach((g) => (g.items = g.items.filter((x) => x !== id))); const p = TD.state.prefs; p.pinned = p.pinned.filter((x) => x !== id); p.floatingSymbols = p.floatingSymbols.filter((x) => x !== id); if (TD.state.sel === id) TD.state.sel = TD.allItems()[0] || null; TD.save(); };
+  TD.match = (kw, s) => { kw = kw.trim().toLowerCase(); if (!kw) return true; return s.name.toLowerCase().includes(kw) || s.code.toLowerCase().includes(kw) || s.py.toLowerCase().includes(kw); };
+  TD.togglePin = (id) => { const p = TD.state.prefs; if (p.pinned.includes(id)) p.pinned = p.pinned.filter((x) => x !== id); else { p.pinned.push(id); while (p.pinned.length > 2) p.pinned.shift(); } TD.save(); };
+  TD.toggleFloat = (id) => { const p = TD.state.prefs; if (p.floatingSymbols.includes(id)) p.floatingSymbols = p.floatingSymbols.filter((x) => x !== id); else p.floatingSymbols.push(id); TD.save(); };
+  // 悬浮窗实际展示的标的:分类 null=默认(手动勾选,否则跟随分组);'all'=全部;其余=分组 id
+  TD.floatSymbols = () => {
+    const p = TD.state.prefs; let ids;
+    if (p.floatingGroup === 'all') ids = TD.allItems();
+    else if (p.floatingGroup) ids = (TD.state.groups.find((g) => g.id === p.floatingGroup) || { items: [] }).items;
+    else ids = p.floatingSymbols.length ? p.floatingSymbols : (TD.state.groups[0] ? TD.state.groups[0].items.slice(0, 6) : []);
+    return [...new Set(ids)].slice(0, 8);
+  };
+
+  /* ---------- 模拟行情:分时序列 / K 线 / 实时跳动 ---------- */
+  TD.q = {}; const seriesCache = {}; const klCache = {};
+  function genSeries(sym) {
+    const ax = AXES[sym.axis]; const r = rng(hash(sym.id)); const n = ax.n; const filled = Math.max(30, Math.round(n * (sym.fill || 1)));
+    const price = sym.prev * (1 + sym.pct0 / 100); const open = sym.prev * (1 + (r() - 0.45) * 0.008); const amp = sym.prev * (sym.kind === 'future' ? 0.0022 : 0.003);
+    // 布朗桥:起点 open,终点 price,中间随机波动
+    let w = 0; const walk = [0]; for (let i = 1; i < filled; i++) { w += (r() - 0.5) * 2.1 - w * 0.03; walk.push(w); }
+    const end = walk[filled - 1]; const pts = []; const vol = []; const avg = [];
+    let sum = 0;
+    for (let i = 0; i < filled; i++) {
+      const t = i / (filled - 1); const bridge = walk[i] - end * t; const p = open + (price - open) * (1 - Math.pow(1 - t, 1.6)) + bridge * amp * 0.55;
+      pts.push(i === filled - 1 ? price : p); sum += pts[i]; avg.push(sum / (i + 1));
+      const base = (i < 6 ? 6 : i > filled - 8 ? 3.2 : 1) * (0.4 + r());
+      vol.push(base * 100);
+    }
+    return { n, filled, pts, avg, vol, ax, open: pts[0], high: Math.max(...pts), low: Math.min(...pts), price };
+  }
+  TD.series = (id) => seriesCache[id] || (seriesCache[id] = genSeries(TD.symbols[id]));
+  Object.keys(TD.symbols).forEach((id) => {
+    const s = TD.symbols[id]; const se = TD.series(id);
+    TD.q[id] = { price: se.price, prev: s.prev, open: se.open, high: se.high, low: se.low, last: se.price, flash: 0 };
+  });
+  TD.trend = (v) => (v > 1e-9 ? 'up' : v < -1e-9 ? 'down' : 'flat');
+  TD.fmt = {
+    price: (v, d) => Number(v).toFixed(d),
+    chg: (v, d) => (v >= 0 ? '+' : '') + Number(v).toFixed(d),
+    pct: (v) => (v >= 0 ? '+' : '') + Number(v).toFixed(2) + '%',
+    clock: (d = new Date()) => d.toTimeString().slice(0, 8),
+  };
+  TD.val = (id, k) => {
+    const s = TD.symbols[id], q = TD.q[id], d = s.dec;
+    switch (k) {
+      case 'price': return TD.fmt.price(q.price, d);
+      case 'chg': return TD.fmt.chg(q.price - q.prev, d);
+      case 'pct': return TD.fmt.pct((q.price / q.prev - 1) * 100);
+      case 'open': return TD.fmt.price(q.open, d);
+      case 'high': return TD.fmt.price(q.high, d);
+      case 'low': return TD.fmt.price(q.low, d);
+      case 'prev': return TD.fmt.price(q.prev, d);
+      case 'amp': return (((q.high - q.low) / q.prev) * 100).toFixed(2) + '%';
+      default: return '';
+    }
+  };
+  TD.cls = (id, k) => {
+    const q = TD.q[id];
+    if (k === 'high' || k === 'low' || k === 'open') return TD.trend(q[k] - q.prev);
+    return TD.trend(q.price - q.prev);
+  };
+  // 渲染一个会跟随行情更新的文本节点
+  TD.qtext = (id, k, extra = '') => `<span class="num ${TD.cls(id, k)} ${extra}" data-q="${k}:${id}">${TD.val(id, k)}</span>`;
+  TD.paintQuotes = () => {
+    TD.$$('[data-q]').forEach((el) => {
+      const [k, id] = el.dataset.q.split(':'); if (!TD.q[id]) return;
+      const t = TD.val(id, k); const c = TD.cls(id, k);
+      if (el.textContent !== t) {
+        el.textContent = t;
+        const row = el.closest('.srow, .prow, .frow, .sum, .big-wrap') || el;
+        if (k === 'price' && !TD.state.stealth) { const f = TD.q[id].flash > 0 ? 'flash-up' : 'flash-down'; row.classList.remove('flash-up', 'flash-down'); void row.offsetWidth; row.classList.add(f); }
+      }
+      el.classList.remove('up', 'down', 'flat'); el.classList.add(c);
+      if (el.classList.contains('badge-chg')) { el.classList.remove('up', 'down', 'flat'); el.classList.add(c); }
+    });
+    TD.$$('[data-clock]').forEach((el) => (el.textContent = TD.fmt.clock()));
+  };
+  let ticker = null;
+  TD.tick = () => {
+    Object.keys(TD.q).forEach((id) => {
+      const q = TD.q[id]; const s = TD.symbols[id]; const step = (Math.random() - 0.5) * 0.0011 * q.prev;
+      const np = Math.max(q.prev * 0.5, q.price + step); q.flash = np - q.price; q.price = np; q.high = Math.max(q.high, np); q.low = Math.min(q.low, np);
+      void s;
+    });
+    TD.provTick(); TD.paintQuotes(); TD.paintProviders();
+  };
+  TD.restartTicker = () => { clearInterval(ticker); if (TD.state.live) ticker = setInterval(TD.tick, TD.state.prefs.refresh * 1000); };
+
+  /* ---------- K 线(日 / 周 / 月)模拟 ---------- */
+  TD.kline = (id, period) => {
+    const key = id + period; if (klCache[key]) return klCache[key];
+    const s = TD.symbols[id]; const r = rng(hash(key)); const N = 120; const vol0 = { day: 0.012, week: 0.028, month: 0.06 }[period];
+    const bars = []; let p = s.prev * (1 - 0.1 + r() * 0.05); const end = new Date(2026, 11, 11);
+    const dates = []; let d = new Date(end);
+    for (let i = 0; i < N; i++) { dates.unshift(new Date(d)); if (period === 'day') { do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6); } else if (period === 'week') d.setDate(d.getDate() - 7); else d.setMonth(d.getMonth() - 1); }
+    for (let i = 0; i < N; i++) {
+      const o = p; const drift = (s.prev - p) * 0.02; const c = o * (1 + (r() - 0.5) * vol0 * 2 + drift / o); const hi = Math.max(o, c) * (1 + r() * vol0 * 0.5); const lo = Math.min(o, c) * (1 - r() * vol0 * 0.5);
+      bars.push({ o, h: hi, l: lo, c, v: (0.5 + r()) * 100 * (1 + Math.abs(c - o) / o * 40), t: dates[i] }); p = c;
+    }
+    // 末根收于最新价,保证与实时行情一致
+    bars[N - 1].c = TD.q[id].price; bars[N - 1].h = Math.max(bars[N - 1].h, bars[N - 1].c); bars[N - 1].l = Math.min(bars[N - 1].l, bars[N - 1].c);
+    const ma = (k) => bars.map((_, i) => (i < k - 1 ? null : bars.slice(i - k + 1, i + 1).reduce((a, b) => a + b.c, 0) / k));
+    return (klCache[key] = { bars, ma5: ma(5), ma10: ma(10), ma20: ma(20) });
+  };
+
+  /* ---------- 迷你走势线 ---------- */
+  TD.spark = (id, o = {}) => {
+    const se = TD.series(id), q = TD.q[id]; const w = o.w || 38, h = o.h || 16, fill = o.fill, lw = o.lw || 1;
+    const stepN = Math.max(1, Math.floor(se.pts.length / 60)); const pts = se.pts.filter((_, i) => i % stepN === 0 || i === se.pts.length - 1);
+    const lo = Math.min(...pts, q.prev), hi = Math.max(...pts, q.prev), rg = hi - lo || 1;
+    // 横向按完整交易日铺满:未走完的品种右侧留白
+    const span = se.filled / se.n;
+    const xy = pts.map((p, i) => [(i / (pts.length - 1)) * 100 * span, 36 - ((p - lo) / rg) * 34 - 1]);
+    const d = xy.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('');
+    const cls = TD.cls(id, 'price'); const col = cls === 'flat' ? 'var(--t2)' : `var(--${cls})`;
+    const by = 36 - ((q.prev - lo) / rg) * 34 - 1;
+    return `<svg viewBox="0 0 100 36" preserveAspectRatio="none" style="width:${w}${typeof w === 'number' ? 'px' : ''};height:${h}px;display:block;overflow:visible">` +
+      (o.base ? `<line x1="0" x2="100" y1="${by}" y2="${by}" stroke="var(--t3)" stroke-dasharray="2 2" stroke-width="1" vector-effect="non-scaling-stroke"/>` : '') +
+      (fill ? `<path d="${d}L${xy[xy.length - 1][0]},36L0,36Z" fill="${col}" opacity=".13"/>` : '') +
+      `<path d="${d}" fill="none" stroke="${col}" stroke-width="${lw}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+  };
+
+  /* ---------- 数据源路由模拟(熔断 / 对冲 / 健康评分) ---------- */
+  TD.prov = [
+    { id: 'tencent', name: '腾讯', lat: 86, ok: 0.998, n: 1284, fail: false, br: 'closed', cons: 0, err: '', at: 0 },
+    { id: 'sina', name: '新浪', lat: 112, ok: 0.991, n: 1190, fail: false, br: 'closed', cons: 0, err: '', at: 0 },
+    { id: 'eastmoney', name: '东方财富', lat: 143, ok: 0.987, n: 966, fail: false, br: 'closed', cons: 0, err: '', at: 0 },
+    { id: 'yahoo', name: '雅虎财经', lat: 305, ok: 0.972, n: 402, fail: false, br: 'closed', cons: 0, err: '', at: 0 },
+    { id: 'tv', name: 'TradingView', lat: 188, ok: 0.995, n: 233, fail: false, br: 'closed', cons: 0, err: '', at: 0, only: '仅现货黄金' },
+  ];
+  TD.provTick = () => {
+    const now = Date.now();
+    TD.prov.forEach((p) => {
+      p.n += 2 + Math.floor(Math.random() * 4);
+      if (p.br === 'open' && now - p.at > 30000) p.br = 'half';
+      if (p.fail) { p.cons++; p.ok = Math.max(0.2, p.ok - 0.05); p.err = '请求超时(1.2s)'; p.lat = Math.min(1200, p.lat + 120); if (p.cons >= 3 && p.br !== 'open') { p.br = 'open'; p.at = now; } }
+      else { if (p.br === 'half') { p.br = 'closed'; } p.cons = 0; p.ok = Math.min(0.999, p.ok + 0.012); p.lat = Math.max(60, p.lat + (Math.random() - 0.5) * 14); }
+    });
+  };
+  // 路由:能力过滤 → 排除熔断 → 按 latency×(1+5×failureRate) 升序
+  TD.activeSrc = () => { const c = TD.prov.filter((p) => p.br !== 'open' && !p.only).sort((a, b) => a.lat * (1 + 5 * (1 - a.ok)) - b.lat * (1 + 5 * (1 - b.ok))); return c[0] ? c[0].name : '无可用源'; };
+  TD.provHtml = () => TD.prov.map((p) => {
+    const col = p.br === 'open' ? 'bad' : p.ok < 0.8 ? 'warn' : 'ok'; const cur = TD.activeSrc() === p.name;
+    return `<div class="prov"><div class="a"><span class="dot ${col}"></span><b>${p.name}</b>${cur ? '<span class="pill">当前</span>' : ''}${p.br === 'open' ? '<span class="pill red">熔断中 30s</span>' : p.br === 'half' ? '<span class="pill">半开探测</span>' : ''}${p.only ? `<span class="faint" style="font-size:11px">${p.only}</span>` : ''}
+      <button class="btn sm plain" data-act="toggleFail" data-arg="${p.id}" style="margin-left:6px">${p.fail ? '恢复' : '模拟故障'}</button></div>
+      <div class="b">延迟 ${Math.round(p.lat)} ms · 成功率 ${Math.round(p.ok * 100)}% · 请求 ${p.n} 次</div>${p.fail && p.err ? `<div class="e">最近错误:${p.err}</div>` : ''}</div>`;
+  }).join('');
+  TD.paintProviders = () => TD.$$('[data-prov-list]').forEach((el) => (el.innerHTML = TD.provHtml()));
+  TD.actions.toggleFail = (el) => { const p = TD.prov.find((x) => x.id === el.dataset.arg); p.fail = !p.fail; if (!p.fail) { p.cons = 0; p.br = 'closed'; } TD.toast(p.fail ? `已让「${p.name}」持续失败,观察熔断与自动切换` : `「${p.name}」已恢复`); TD.paintProviders(); };
+
+  /* ---------- 右键菜单 / Toast ---------- */
+  TD.menuHtml = (items) => items.map((it) => {
+    if (it.sep) return '<div class="sep"></div>';
+    const act = it.act ? ` data-act="${it.act}" data-arg="${it.arg ?? ''}"${it.k ? ` data-k="${it.k}" data-v="${it.v}"` : ''}` : '';
+    const sub = it.sub ? `<div class="ctx">${TD.menuHtml(it.sub)}</div>` : '';
+    return `<div class="it${it.danger ? ' danger' : ''}${it.off ? ' off' : ''}${it.sub ? ' sub' : ''}"${act}>${it.ck ? `<span class="ck">✓</span>` : ''}${it.t}${it.sc ? `<span class="sc">${it.sc}</span>` : ''}${it.sub ? '<span class="sc">▸</span>' : ''}${sub}</div>`;
+  }).join('');
+  TD.closeMenu = () => TD.$$('.ctx.float-menu').forEach((m) => m.remove());
+  TD.openMenu = (x, y, items) => {
+    TD.closeMenu(); const m = document.createElement('div'); m.className = 'ctx float-menu'; m.innerHTML = TD.menuHtml(items); document.body.appendChild(m);
+    const w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.min(x, innerWidth - w - 8) + 'px'; m.style.top = Math.min(y, innerHeight - h - 8) + 'px';
+  };
+  let toastTimer;
+  TD.toast = (msg) => { TD.$$('.toast').forEach((t) => t.remove()); const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 2600); };
+
+  /* ---------- 动作分发(data-act)与绑定(data-bind) ---------- */
+  document.addEventListener('click', (e) => {
+    const inMenu = e.target.closest('.float-menu');
+    const el = e.target.closest('[data-act]');
+    if (el && !el.closest('.it.off')) { const fn = TD.actions[el.dataset.act]; if (fn) fn(el, e); }
+    if (inMenu || !e.target.closest('.sub')) { if (!e.target.closest('.it.sub')) TD.closeMenu(); }
+  });
+  document.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest('[data-ctx]'); if (!el) return; e.preventDefault();
+    const [type, arg] = el.dataset.ctx.split(':'); const fn = TD.ctxMenus[type]; if (fn) TD.openMenu(e.clientX, e.clientY, fn(arg));
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { TD.closeMenu(); if (TD.state.modal || TD.state.addOpen) { TD.state.modal = null; TD.state.addOpen = false; TD.render(); } } });
+  document.addEventListener('input', (e) => {
+    const el = e.target; const key = el.dataset && el.dataset.bind; if (!key) return;
+    const v = el.type === 'range' ? Number(el.value) : el.value; TD.set(key, v, !!el.dataset.live);
+    if (el.dataset.live) TD.$$(`[data-val="${key}"]`).forEach((o) => (o.textContent = v + (el.dataset.unit || '')));
+  });
+  TD.actions.set = (el) => TD.set(el.dataset.k, parse(el.dataset.v));
+  TD.actions.toggle = (el) => TD.set(el.dataset.k, !TD.get(el.dataset.k));
+  TD.actions.toast = (el) => TD.toast(el.dataset.arg);
+  TD.actions.noop = () => {};
+  TD.actions.closeModal = () => { TD.state.modal = null; TD.state.addOpen = false; TD.render(); };
+})();
