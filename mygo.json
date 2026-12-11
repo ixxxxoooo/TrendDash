@@ -1,7 +1,7 @@
 {
   "name": "TrendDash",
   "identifier": "com.ixxxxoooo.trenddash",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "copyright": "© 2026 ixxxxoooo",
   "out": "build",
   "macos": {

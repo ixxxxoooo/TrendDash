@@ -1,0 +1,144 @@
+# 持续集成：格式 / vet / 测试 / 构建通用 DMG 并做冒烟验证。
+# 也可被 release.yml 复用（workflow_call），保证「发布出去的 DMG」就是通过全部检查的那一个。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      sign:
+        description: 用更新私钥签名并生成自动更新文件（发布时开启）
+        type: boolean
+        default: false
+    secrets:
+      MYGO_UPDATER_PRIVATE_KEY:
+        required: false
+    outputs:
+      version:
+        description: 构建出的版本号（来自 mygo.json）
+        value: ${{ jobs.build.outputs.version }}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 测试
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: 格式检查（gofmt）
+        run: |
+          bad="$(gofmt -l .)"
+          if [ -n "$bad" ]; then echo "以下文件未格式化："; echo "$bad"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: mygo vet（原生 UI 生命周期检查）
+        run: go tool mygo vet
+      - name: 单元与界面测试（含竞态检测）
+        run: go test -race -count=1 ./...
+
+  build:
+    name: 构建 DMG
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: 读取版本号
+        id: meta
+        run: echo "version=$(jq -r .version mygo.json)" >> "$GITHUB_OUTPUT"
+      - name: 构建通用（Intel + Apple 芯片）.app 与 .dmg
+        env:
+          # 只有发布时才签名：生成自动更新的归档、增量包与清单（update-darwin-universal.json）
+          MYGO_UPDATER_PRIVATE_KEY: ${{ inputs.sign && secrets.MYGO_UPDATER_PRIVATE_KEY || '' }}
+        run: |
+          if [ "${{ inputs.sign }}" = "true" ] && [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
+            echo "::error::发布需要仓库 Secret MYGO_UPDATER_PRIVATE_KEY（mygo keygen 生成的 mygo-update.key）"; exit 1
+          fi
+          go tool mygo build -platform darwin/universal
+      - name: 整理产物并生成校验和
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          mkdir -p dist
+          cp "build/darwin-universal/trenddash-${VERSION}.dmg" "dist/TrendDash-${VERSION}.dmg"
+          if [ "${{ inputs.sign }}" = "true" ]; then
+            # 自动更新文件：文件名已是 slug（无空格），直接作为 Release 附件
+            cp build/darwin-universal/*.tar.gz build/darwin-universal/update-darwin-universal.json dist/
+            cp build/darwin-universal/*.delta dist/ 2>/dev/null || true
+            jq -e --arg v "$VERSION" '.version == $v and (.signature | length > 0)' dist/update-darwin-universal.json
+          fi
+          (cd dist && shopt -s nullglob && shasum -a 256 TrendDash-*.dmg *.tar.gz *.delta > SHA256SUMS && cat SHA256SUMS)
+      - name: 验证 DMG 与应用包
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          DMG="dist/TrendDash-${VERSION}.dmg"
+          hdiutil verify "$DMG"
+          MNT="$(mktemp -d)"
+          hdiutil attach "$DMG" -mountpoint "$MNT" -nobrowse -readonly -quiet
+          trap 'hdiutil detach "$MNT" -quiet || true' EXIT
+          APP="$MNT/TrendDash.app"
+          test -d "$APP"
+          BIN="$APP/Contents/MacOS/TrendDash"
+          echo "架构：$(lipo -archs "$BIN")"
+          lipo -archs "$BIN" | grep -q arm64
+          lipo -archs "$BIN" | grep -q x86_64
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist" | grep -qx "${VERSION}"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist"
+          ls -la "$DMG"
+      - name: 冒烟测试：真实启动 .app，依次打开 Popover / 主窗口 / 悬浮窗并校验老板键
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          MNT="$(mktemp -d)"
+          hdiutil attach "dist/TrendDash-${VERSION}.dmg" -mountpoint "$MNT" -nobrowse -readonly -quiet
+          trap 'hdiutil detach "$MNT" -quiet || true' EXIT
+          DATA="$(mktemp -d)"
+          export TRENDDASH_DATA_DIR="$DATA"
+          export TRENDDASH_DEMO=1   # 使用内置演示行情,CI 不访问网络
+          # 自检模式会在真实窗口环境里逐项校验,写出 JSON 报告后自行退出
+          # macOS 没有 timeout 命令：放到后台运行，最多等待 90 秒
+          "$MNT/TrendDash.app/Contents/MacOS/TrendDash" \
+            --selftest=smoke --selftest-out="$DATA/report.json" \
+            > "$DATA/app.log" 2>&1 &
+          APP_PID=$!
+          for _ in $(seq 1 90); do
+            kill -0 "$APP_PID" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$APP_PID" 2>/dev/null || true
+          echo "---- 应用输出 ----"; cat "$DATA/app.log" || true
+          test -f "$DATA/report.json" || { echo "没有生成自检报告：应用没有正常启动"; exit 1; }
+          cat "$DATA/report.json"
+          python3 - "$DATA/report.json" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          if not r.get("ok"):
+              print("自检失败：", r.get("problems")); sys.exit(1)
+          print("冒烟自检通过：", "、".join(r.get("checks", [])))
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TrendDash-${{ steps.meta.outputs.version }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
