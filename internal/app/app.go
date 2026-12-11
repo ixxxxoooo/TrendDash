@@ -66,6 +66,9 @@ type App struct {
 	upd updater
 
 	stop chan struct{}
+
+	// selfOut 非空表示自检模式,报告写到该路径。
+	selfOut string
 }
 
 // New 创建应用控制器。args 为命令行参数(不含程序名)。
@@ -92,9 +95,11 @@ func (a *App) Run() error {
 	if a.version == "" {
 		a.version = "dev"
 	}
-	// 无界面的备份命令行(脚本迁移用)不占用单实例锁,在 ready 后处理并退出。
+	// 无界面的备份命令行与自检模式不占用单实例锁。
 	headless := hasBackupArgs(a.args)
-	if !headless && !mygo.App.RequestSingleInstanceLock() {
+	selfMode, selfOut := selfTestArgs(a.args)
+	a.selfOut = selfOut
+	if !headless && selfMode == "" && !mygo.App.RequestSingleInstanceLock() {
 		return nil // 已有实例在运行:激活由它处理,本进程退出
 	}
 	a.dir = dataDir()
@@ -175,8 +180,14 @@ func (a *App) start(headless bool) error {
 	})
 	go a.tickLoop()
 	go a.rotateLoop()
-	a.upd.start(a)
+	if a.selfOut == "" {
+		a.upd.start(a) // 自检模式不检查更新
+	}
 	a.updateTray()
+	if a.selfOut != "" {
+		go a.runSelfTest(a.selfOut)
+		return nil
+	}
 	a.onMain(func() {
 		a.applyFloating()
 		a.handleLaunchArgs()
