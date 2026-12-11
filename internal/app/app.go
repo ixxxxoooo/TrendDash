@@ -216,23 +216,20 @@ func (a *App) onMain(f func()) { go mygo.RunOnMain(f) }
 
 // post 把函数切回界面线程(信号只能在那里读写)。
 //
-// 有窗口时借第一个可见窗口的 Update 执行(它会批量写信号并唤醒重绘),
+// 有窗口时借第一个窗口的 Update 执行(它会批量写信号并唤醒重绘),
 // 并轻推其余窗口各重绘一次;没有窗口时直接在主线程执行。
 func (a *App) post(f func()) {
+	// 只在锁内拷贝窗口列表:Window 的方法要同步切到主线程,持锁调用会与主线程上的 track 互相等待而死锁。
+	// 登记过的窗口都是已显示的(隐藏即销毁),无需再查询可见性。
 	a.winMu.Lock()
-	var vis []*mygo.Window
-	for _, w := range a.wins {
-		if w.IsVisible() {
-			vis = append(vis, w)
-		}
-	}
+	ws := append([]*mygo.Window(nil), a.wins...)
 	a.winMu.Unlock()
-	if len(vis) == 0 {
+	if len(ws) == 0 {
 		go mygo.RunOnMain(f)
 		return
 	}
-	vis[0].Update(f)
-	for _, w := range vis[1:] {
+	ws[0].Update(f)
+	for _, w := range ws[1:] {
 		w.Update(func() {})
 	}
 }
