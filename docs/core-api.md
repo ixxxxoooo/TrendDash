@@ -192,3 +192,11 @@ func MatchItem(it WatchItem, keyword string) bool
 
 持久化文件放在调用方传入的路径(界面层使用 `~/Library/Application Support/TrendDash/`),
 损坏文件要容错(备份为 `.corrupt` 后用默认值)。
+
+## 实现说明
+
+- 备份 JSON 字段 `watchlist`(非 `groups`),与 Swift `BackupFile` 编码键一致;`ParseBackup` 损坏结构返回 `无法读取备份:格式不正确`。
+- 自选磁盘 JSON 含 `catalogVersion` / `legacyFuturesSeeded`,首次种子分组顺序为 prototype 约定:
+  自选A → 贵金属 → 全球指数 → 期货(品种来自 `data.FuturesGroupSeeds()`)。
+- `QuoteStore` 可选依赖路由方法 `MinuteExcluding(ctx, sym, []ProviderID)`(与数据层 `DefaultRouter` 同名),否则换源退化为再次 `Minute`。
+- `Scheduler` / `WatchMinute` / `WatchKLine` 通过可注入的 `sleepCtx` / `now`(仅测试设置)避免真实等待。
