@@ -1,0 +1,756 @@
+package gui
+
+import (
+	"math"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/ixxxxoooo/TrendDash/internal/data"
+)
+
+// 图表绘制:移植自 ChartCanvas / MinuteChartContent / KLineChartContent / Sparkline。
+// 全部用 Painter 自绘,系列内容变化时才整体重绘;鼠标悬停只重绘十字光标与提示框。
+
+// chartGeometry 画布几何:价格区与(可选)成交量区,坐标为窗口 DIP。
+type chartGeometry struct {
+	price    ui.Rect
+	volume   ui.Rect
+	hasVol   bool
+	insetL   float32
+	insetR   float32
+	axisBase float32
+}
+
+const (
+	chartVolumeHeight = 92
+	chartXAxisHeight  = 18
+)
+
+// tipLine 悬停提示框的一行文字。
+type tipLine struct {
+	Text  string
+	Color s.Color
+}
+
+// chartContent 是某一种图(分时 / K 线)的绘制与悬停语义。
+type chartContent interface {
+	hasVolume() bool
+	insets() (left, right float32)
+	// same 内容相同则无需重绘。
+	same(other chartContent) bool
+	draw(p *ui.Painter, g chartGeometry, pal chartPalette)
+	// hoverIndex 横向位置占绘图区宽度的比例 → 悬停序号;无数据返回 false。
+	hoverIndex(frac float32) (int, bool)
+	// cursor 悬停序号对应的竖线 x 占比与光标点 y 占比(无光标点返回 false)。
+	cursor(idx int) (x float32, y float32, hasY bool)
+	// tooltip 悬停提示内容;nil 表示不显示。
+	tooltip(idx int, pal chartPalette) []tipLine
+}
+
+// chartPalette 图表配色:涨跌色随偏好变化,其余为固定令牌。
+type chartPalette struct {
+	up, down s.Color
+	text     s.Color
+	grid     s.Color
+	pane     s.Color
+	warn     s.Color
+	blue     s.Color
+	purple   s.Color
+	theme    *ui.Theme
+}
+
+func (pal chartPalette) trend(t data.Trend) s.Color {
+	switch t {
+	case data.TrendUp:
+		return pal.up
+	case data.TrendDown:
+		return pal.down
+	}
+	return pal.text
+}
+
+// newPalette 按当前偏好与窗口主题生成图表配色。
+func (m *Model) newPalette(p *ui.Painter) chartPalette {
+	th := p.Theme()
+	return chartPalette{
+		up:     th.Resolve(m.UpColor.Peek()),
+		down:   th.Resolve(m.DownColor.Peek()),
+		text:   th.Resolve(colT2),
+		grid:   s.LightDark(rgba(60, 60, 67, .18), rgba(235, 235, 245, .18)),
+		pane:   s.LightDark(rgba(0, 0, 0, .025), rgba(255, 255, 255, .03)),
+		warn:   th.Resolve(colWarn),
+		blue:   th.Resolve(colAccent),
+		purple: th.Resolve(colPurple),
+		theme:  th,
+	}
+}
+
+// ---------- 绘制工具 ----------
+
+type textAlign int
+
+const (
+	alignLeft textAlign = iota
+	alignCenter
+	alignRight
+)
+
+var chartNumStyle = func(size float32) s.Attr { return s.Of(s.FontSize(size), tnum, s.NoWrap(true)) }
+
+// drawText 在锚点处绘制一行文字;centerY 为真时垂直居中于 y,否则 y 为文字顶部。
+func drawText(p *ui.Painter, str string, x, y float32, align textAlign, color s.Color, size float32, centerY bool) {
+	l := p.ShapeText(str, chartNumStyle(size), 0)
+	w, h := l.Width, l.Height
+	switch align {
+	case alignRight:
+		x -= w
+	case alignCenter:
+		x -= w / 2
+	}
+	if centerY {
+		y -= h / 2
+	}
+	p.Text(l, x, y, color)
+}
+
+// hline / vline 画 1px 对齐的线。
+func drawLine(p *ui.Painter, x0, y0, x1, y1, w float32, c s.Color) { p.Line(x0, y0, x1, y1, w, c) }
+
+// dashedH 画水平虚线(昨收中轴 / 迷你图基线)。
+func dashedH(p *ui.Painter, x0, x1, y, w float32, dash, gap float32, c s.Color) {
+	path := (&ui.Path{}).MoveTo(x0, y).LineTo(x1, y)
+	p.StrokePath(path.Cap(ui.ButtCap).Dash(0, dash, gap), w, c)
+}
+
+// niceTicks 取 count 个「好看」的纵轴刻度(1/2/5 × 10^n 步长)。
+func niceTicks(lo, hi float64, count int) []float64 {
+	if hi <= lo || count <= 0 {
+		return []float64{lo}
+	}
+	raw := (hi - lo) / float64(count)
+	mag := math.Pow(10, math.Floor(math.Log10(raw)))
+	step := raw
+	for _, k := range []float64{1, 2, 5, 10} {
+		if k*mag >= raw {
+			step = k * mag
+			break
+		}
+	}
+	var ticks []float64
+	for v := math.Ceil(lo/step) * step; v <= hi+step*1e-9; v += step {
+		ticks = append(ticks, v)
+	}
+	return ticks
+}
+
+// minuteRange 分时价格范围:以昨收为中轴对称,保证中轴线居中。
+func minuteRange(prevClose float64, prices []float64) (lo, hi float64) {
+	maxDev := prevClose * 0.003
+	for _, v := range prices {
+		if d := math.Abs(v - prevClose); d > maxDev {
+			maxDev = d
+		}
+	}
+	return prevClose - maxDev*1.08, prevClose + maxDev*1.08
+}
+
+// seriesTrend 分时末价相对昨收的方向。
+func seriesTrend(se *data.MinuteSeries) data.Trend {
+	if se == nil {
+		return data.TrendFlat
+	}
+	last, ok := se.LastPrice()
+	if !ok {
+		return data.TrendFlat
+	}
+	return trendOfDiff(last-se.PrevClose, 1e-9)
+}
+
+func trendOfDiff(d, eps float64) data.Trend {
+	switch {
+	case d > eps:
+		return data.TrendUp
+	case d < -eps:
+		return data.TrendDown
+	}
+	return data.TrendFlat
+}
+
+// ---------- 迷你走势线 ----------
+
+// drawSparkline 用 Painter 手绘迷你分时线:基线(昨收)+ 渐变面积 + 价格线 + 末点。
+func drawSparkline(p *ui.Painter, r ui.Rect, se *data.MinuteSeries, pal chartPalette, lineWidth float32, baseline, fill bool) {
+	base := pal.text.Alpha(.45)
+	if se == nil || len(se.Bars) < 2 {
+		dashedH(p, r.X, r.X+r.W, r.Y+r.H/2, .6, 2, 3, base)
+		return
+	}
+	prices := make([]float64, len(se.Bars))
+	for i, b := range se.Bars {
+		prices[i] = b.Price
+	}
+	lo, hi := minuteRange(se.PrevClose, prices)
+	span := math.Max(hi-lo, 1e-6)
+	total := float32(se.AxisOrDefault().Total())
+	if total <= 0 {
+		total = 240
+	}
+	yOf := func(v float64) float32 { return r.Y + r.H*(1-float32((v-lo)/span)) }
+	color := pal.trend(seriesTrend(se))
+	if color == pal.text {
+		color = pal.text
+	}
+	pts := make([][2]float32, len(se.Bars))
+	for i, b := range se.Bars {
+		pts[i] = [2]float32{r.X + r.W*float32(b.Index)/total, yOf(b.Price)}
+	}
+	if baseline {
+		dashedH(p, r.X, r.X+r.W, yOf(se.PrevClose), .6, 2, 3, base)
+	}
+	if fill {
+		area := &ui.Path{}
+		area.MoveTo(pts[0][0], r.Y+r.H)
+		for _, pt := range pts {
+			area.LineTo(pt[0], pt[1])
+		}
+		area.LineTo(pts[len(pts)-1][0], r.Y+r.H).Close()
+		p.FillPathGradient(area, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+			{Color: color.Alpha(.28), At: 0}, {Color: color.Alpha(0), At: 1},
+		}})
+	}
+	p.StrokePolyline(pts, lineWidth, color)
+	last := pts[len(pts)-1]
+	p.FillPath((&ui.Path{}).Circle(last[0], last[1], 2), color)
+}
+
+// ---------- 分时图 ----------
+
+type minuteChart struct {
+	series data.MinuteSeries
+	// redUp/stealth 参与比较:偏好变化需要重绘。
+	redUp, stealth bool
+}
+
+func (c *minuteChart) hasVolume() bool {
+	for _, b := range c.series.Bars {
+		if b.Volume > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *minuteChart) insets() (float32, float32) { return 62, 54 }
+
+func (c *minuteChart) same(o chartContent) bool {
+	x, ok := o.(*minuteChart)
+	if !ok || x.redUp != c.redUp || x.stealth != c.stealth {
+		return false
+	}
+	a, b := c.series, x.series
+	if a.Symbol != b.Symbol || a.PrevClose != b.PrevClose || len(a.Bars) != len(b.Bars) || a.Date != b.Date || a.Axis.Total() != b.Axis.Total() {
+		return false
+	}
+	if len(a.Bars) == 0 {
+		return true
+	}
+	return a.Bars[len(a.Bars)-1] == b.Bars[len(b.Bars)-1] ||
+		(a.Bars[len(a.Bars)-1].Index == b.Bars[len(b.Bars)-1].Index && a.Bars[len(a.Bars)-1].Price == b.Bars[len(b.Bars)-1].Price &&
+			a.Bars[len(a.Bars)-1].Volume == b.Bars[len(b.Bars)-1].Volume)
+}
+
+func (c *minuteChart) prices() []float64 {
+	out := make([]float64, len(c.series.Bars))
+	for i, b := range c.series.Bars {
+		out[i] = b.Price
+	}
+	return out
+}
+
+func (c *minuteChart) axisTotal() float32 {
+	t := c.series.AxisOrDefault().Total()
+	if t <= 0 {
+		return 240
+	}
+	return float32(t)
+}
+
+func (c *minuteChart) xPos(idx int, r ui.Rect) float32 { return r.X + r.W*float32(idx)/c.axisTotal() }
+
+func (c *minuteChart) draw(p *ui.Painter, g chartGeometry, pal chartPalette) {
+	c.drawPrice(p, g.price, pal)
+	if g.hasVol {
+		c.drawVolume(p, g.volume, pal)
+	}
+}
+
+func paneBackground(p *ui.Painter, r ui.Rect, pal chartPalette) { p.Fill(r, pal.pane, 6) }
+
+func (c *minuteChart) drawPrice(p *ui.Painter, r ui.Rect, pal chartPalette) {
+	se := c.series
+	prev := se.PrevClose
+	lo, hi := minuteRange(prev, c.prices())
+	span := math.Max(hi-lo, 1e-9)
+	dev := (hi - prev) / 1.08
+	decimals := se.Decimals()
+	yOf := func(v float64) float32 { return r.Y + r.H*(1-float32((v-lo)/span)) }
+	axis := se.AxisOrDefault()
+
+	paneBackground(p, r, pal)
+	for _, i := range axis.TickIndices() {
+		x := float32(math.Round(float64(c.xPos(i, r)))) + .5
+		drawLine(p, x, r.Y, x, r.Y+r.H, .5, pal.grid)
+		al := alignCenter
+		if i == axis.Total() {
+			al = alignRight
+		}
+		drawText(p, axis.TickLabel(i), x, r.Y+r.H+3, al, pal.text, 10, false)
+	}
+	for k := -2; k <= 2; k++ {
+		v := prev + dev*float64(k)/2
+		yy := float32(math.Round(float64(yOf(v)))) + .5
+		drawLine(p, r.X, yy, r.X+r.W, yy, .5, pal.grid)
+		drawText(p, fmtPrice(v, decimals), r.X-6, yy, alignRight, pal.trend(trendOfDiff(v-prev, 1e-9)), 10, true)
+		if prev > 0 {
+			pct := (v - prev) / prev * 100
+			drawText(p, fmtPercent(pct), r.X+r.W+6, yy, alignLeft, pal.trend(trendOfDiff(pct, 1e-9)), 10, true)
+		}
+	}
+	if len(se.Bars) == 0 {
+		return
+	}
+	line := pal.trend(seriesTrend(&se))
+	pts := make([][2]float32, len(se.Bars))
+	for i, b := range se.Bars {
+		pts[i] = [2]float32{c.xPos(b.Index, r), yOf(b.Price)}
+	}
+	// 面积渐变
+	area := &ui.Path{}
+	area.MoveTo(pts[0][0], r.Y+r.H)
+	for _, pt := range pts {
+		area.LineTo(pt[0], pt[1])
+	}
+	area.LineTo(pts[len(pts)-1][0], r.Y+r.H).Close()
+	p.FillPathGradient(area, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+		{Color: line.Alpha(.30), At: 0}, {Color: line.Alpha(.02), At: 1},
+	}})
+	// 昨收虚线
+	dashedH(p, r.X, r.X+r.W, yOf(prev), 1, 4, 3, pal.text.Alpha(.7))
+	// 均价线
+	var avg [][2]float32
+	for _, b := range se.Bars {
+		if b.AvgPrice == nil {
+			continue
+		}
+		avg = append(avg, [2]float32{c.xPos(b.Index, r), yOf(*b.AvgPrice)})
+	}
+	if len(avg) > 1 {
+		p.StrokePolyline(avg, 1, pal.warn)
+	}
+	p.StrokePolyline(pts, 1.6, line)
+}
+
+func (c *minuteChart) drawVolume(p *ui.Painter, r ui.Rect, pal chartPalette) {
+	bars := c.series.Bars
+	paneBackground(p, r, pal)
+	for _, i := range c.series.AxisOrDefault().TickIndices() {
+		x := float32(math.Round(float64(c.xPos(i, r)))) + .5
+		drawLine(p, x, r.Y, x, r.Y+r.H, .5, pal.grid)
+	}
+	maxV := 1.0
+	for _, b := range bars {
+		maxV = math.Max(maxV, b.Volume)
+	}
+	scale := r.H / float32(maxV*1.1)
+	drawText(p, fmtVolume(maxV), r.X-6, r.Y+r.H*0.09, alignRight, pal.text, 9, true)
+	width := float32(math.Max(1.5, float64(r.W/c.axisTotal())*0.8))
+	for i, b := range bars {
+		up := b.Price >= c.series.PrevClose
+		if i > 0 {
+			up = b.Price >= bars[i-1].Price
+		}
+		h := float32(b.Volume) * scale
+		col := pal.down
+		if up {
+			col = pal.up
+		}
+		p.Fill(ui.Rect{X: c.xPos(b.Index, r) - width/2, Y: r.Y + r.H - h, W: width, H: h}, col, 0)
+	}
+}
+
+func (c *minuteChart) barAt(idx int) (data.MinuteBar, bool) {
+	var out data.MinuteBar
+	found := false
+	for _, b := range c.series.Bars {
+		if b.Index <= idx {
+			out, found = b, true
+		} else {
+			break
+		}
+	}
+	return out, found
+}
+
+func (c *minuteChart) hoverIndex(f float32) (int, bool) {
+	h := int(math.Round(float64(f * c.axisTotal())))
+	b, ok := c.barAt(h)
+	return b.Index, ok
+}
+
+func (c *minuteChart) cursor(idx int) (float32, float32, bool) {
+	x := float32(idx) / c.axisTotal()
+	b, ok := c.barAt(idx)
+	if !ok {
+		return x, 0, false
+	}
+	lo, hi := minuteRange(c.series.PrevClose, c.prices())
+	return x, 1 - float32((b.Price-lo)/math.Max(hi-lo, 1e-9)), true
+}
+
+func (c *minuteChart) tooltip(idx int, pal chartPalette) []tipLine {
+	b, ok := c.barAt(idx)
+	if !ok {
+		return nil
+	}
+	prev := c.series.PrevClose
+	pct := 0.0
+	if prev > 0 {
+		pct = (b.Price - prev) / prev * 100
+	}
+	d := c.series.Decimals()
+	lines := []tipLine{
+		{c.series.AxisOrDefault().Label(b.Index), pal.text},
+		{fmtPrice(b.Price, d) + "  " + fmtPercent(pct), pal.trend(trendOfDiff(b.Price-prev, 1e-9))},
+	}
+	if b.AvgPrice != nil {
+		lines = append(lines, tipLine{"均 " + fmtPrice(*b.AvgPrice, d), pal.warn})
+	}
+	return append(lines, tipLine{"量 " + fmtVolume(b.Volume), pal.text})
+}
+
+// ---------- K 线图 ----------
+
+// klineWindow 展示窗口:最近 N 根及其均线(均线与 bars 等长,NaN 表示无值)。
+type klineWindow struct {
+	bars []data.KLineBar
+	mas  [3][]float64
+}
+
+type klineChart struct {
+	win            klineWindow
+	period         data.KLinePeriod
+	decimals       int
+	redUp, stealth bool
+}
+
+var klineMAPeriods = [3]int{5, 10, 20}
+
+// newKLineChart 从序列取最近 KLineVisibleCount 根,并计算 MA5/10/20(从完整序列算,保证首根就有值)。
+func newKLineChart(se data.KLineSeries, redUp, stealth bool) *klineChart {
+	n := len(se.Bars)
+	start := 0
+	if n > data.KLineVisibleCount {
+		start = n - data.KLineVisibleCount
+	}
+	w := klineWindow{bars: se.Bars[start:]}
+	for i, period := range klineMAPeriods {
+		w.mas[i] = se.MovingAverage(period)[start:]
+	}
+	dec := se.Decimals
+	if dec <= 0 {
+		dec = se.Symbol.Kind().Decimals()
+	}
+	return &klineChart{win: w, period: se.Period, decimals: dec, redUp: redUp, stealth: stealth}
+}
+
+func (c *klineChart) hasVolume() bool {
+	for _, b := range c.win.bars {
+		if b.Volume > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *klineChart) insets() (float32, float32) { return 62, 30 }
+
+func (c *klineChart) same(o chartContent) bool {
+	x, ok := o.(*klineChart)
+	if !ok || x.period != c.period || x.decimals != c.decimals || x.redUp != c.redUp || x.stealth != c.stealth || len(x.win.bars) != len(c.win.bars) {
+		return false
+	}
+	if len(c.win.bars) == 0 {
+		return true
+	}
+	n := len(c.win.bars)
+	return c.win.bars[0] == x.win.bars[0] && c.win.bars[n-1] == x.win.bars[n-1]
+}
+
+// fraction 横轴域 -1...count,第 i 根位于 (i+1)/(count+1)。
+func (c *klineChart) fraction(i int) float32 { return float32(i+1) / float32(len(c.win.bars)+1) }
+
+func (c *klineChart) domain() (lo, hi float64) {
+	lo, hi = math.Inf(1), math.Inf(-1)
+	for _, b := range c.win.bars {
+		lo, hi = math.Min(lo, b.Low), math.Max(hi, b.High)
+	}
+	for _, ma := range c.win.mas {
+		for _, v := range ma {
+			if !math.IsNaN(v) {
+				lo, hi = math.Min(lo, v), math.Max(hi, v)
+			}
+		}
+	}
+	if math.IsInf(lo, 1) {
+		return 0, 1
+	}
+	pad := math.Max((hi-lo)*0.06, 1e-6)
+	return lo - pad, hi + pad
+}
+
+// klineTickIndices 横轴刻度:首尾及中间均分共 5 档。
+func klineTickIndices(count int) []int {
+	if count <= 1 {
+		return []int{0}
+	}
+	out := make([]int, 5)
+	for i := range out {
+		out[i] = int(math.Round(float64(count-1) * float64(i) / 4))
+	}
+	return out
+}
+
+// klineDateLabel 月 K 显示 yy-MM,日/周 K 显示 yy-MM-dd。
+func klineDateLabel(date string, period data.KLinePeriod) string {
+	short := date
+	if len(date) >= 10 {
+		short = date[2:]
+	}
+	if period == data.PeriodMonth && len(short) >= 5 {
+		return short[:5]
+	}
+	return short
+}
+
+func (c *klineChart) draw(p *ui.Painter, g chartGeometry, pal chartPalette) {
+	c.drawPrice(p, g.price, pal)
+	if g.hasVol {
+		c.drawVolume(p, g.volume, pal)
+	}
+}
+
+func (c *klineChart) drawGrid(p *ui.Painter, r ui.Rect, pal chartPalette) {
+	paneBackground(p, r, pal)
+	for _, i := range klineTickIndices(len(c.win.bars)) {
+		x := float32(math.Round(float64(r.X+r.W*c.fraction(i)))) + .5
+		drawLine(p, x, r.Y, x, r.Y+r.H, .5, pal.grid)
+	}
+}
+
+func (c *klineChart) drawPrice(p *ui.Painter, r ui.Rect, pal chartPalette) {
+	bars := c.win.bars
+	if len(bars) == 0 {
+		return
+	}
+	lo, hi := c.domain()
+	span := math.Max(hi-lo, 1e-9)
+	yOf := func(v float64) float32 { return r.Y + r.H*(1-float32((v-lo)/span)) }
+	xOf := func(i int) float32 { return r.X + r.W*c.fraction(i) }
+	c.drawGrid(p, r, pal)
+	for _, i := range klineTickIndices(len(bars)) {
+		drawText(p, klineDateLabel(bars[i].Date, c.period), xOf(i), r.Y+r.H+3, alignCenter, pal.text, 10, false)
+	}
+	for _, v := range niceTicks(lo, hi, 4) {
+		yy := float32(math.Round(float64(yOf(v)))) + .5
+		drawLine(p, r.X, yy, r.X+r.W, yy, .5, pal.grid)
+		drawText(p, fmtPrice(v, c.decimals), r.X-6, yy, alignRight, pal.text, 10, true)
+	}
+	bodyW := float32(math.Max(1.5, float64(r.W/float32(len(bars)+1))*0.65))
+	pad := (hi - lo) * 0.06
+	for i, b := range bars {
+		col := pal.down
+		if b.IsUp() {
+			col = pal.up
+		}
+		cx := xOf(i)
+		p.StrokePolyline([][2]float32{{cx, yOf(b.High)}, {cx, yOf(b.Low)}}, 1, col)
+		closeP := b.Close
+		if b.Open == b.Close {
+			closeP = b.Close + pad*0.02
+		}
+		top, bottom := yOf(math.Max(b.Open, closeP)), yOf(math.Min(b.Open, closeP))
+		p.Fill(ui.Rect{X: cx - bodyW/2, Y: top, W: bodyW, H: float32(math.Max(float64(bottom-top), 1))}, col, 0)
+	}
+	cols := [3]s.Color{pal.warn, pal.blue, pal.purple}
+	for k, ma := range c.win.mas {
+		var seg [][2]float32
+		flush := func() {
+			if len(seg) > 1 {
+				p.StrokePolyline(seg, 1, cols[k])
+			}
+			seg = seg[:0]
+		}
+		for i, v := range ma {
+			if math.IsNaN(v) {
+				flush()
+				continue
+			}
+			seg = append(seg, [2]float32{xOf(i), yOf(v)})
+		}
+		flush()
+	}
+}
+
+func (c *klineChart) drawVolume(p *ui.Painter, r ui.Rect, pal chartPalette) {
+	bars := c.win.bars
+	if len(bars) == 0 {
+		return
+	}
+	c.drawGrid(p, r, pal)
+	maxV := 1.0
+	for _, b := range bars {
+		maxV = math.Max(maxV, b.Volume)
+	}
+	scale := r.H / float32(maxV*1.1)
+	drawText(p, fmtVolume(maxV), r.X-6, r.Y+r.H*0.09, alignRight, pal.text, 9, true)
+	bodyW := float32(math.Max(1.5, float64(r.W/float32(len(bars)+1))*0.65))
+	for i, b := range bars {
+		h := float32(b.Volume) * scale
+		col := pal.down
+		if b.IsUp() {
+			col = pal.up
+		}
+		p.Fill(ui.Rect{X: r.X + r.W*c.fraction(i) - bodyW/2, Y: r.Y + r.H - h, W: bodyW, H: h}, col, 0)
+	}
+}
+
+func (c *klineChart) hoverIndex(f float32) (int, bool) {
+	n := len(c.win.bars)
+	if n == 0 {
+		return 0, false
+	}
+	i := int(math.Round(float64(f*float32(n+1) - 1)))
+	return min(max(i, 0), n-1), true
+}
+
+func (c *klineChart) cursor(idx int) (float32, float32, bool) { return c.fraction(idx), 0, false }
+
+// tooltip K 线的悬停信息由图表上方的信息栏展示,图内不画提示框。
+func (c *klineChart) tooltip(int, chartPalette) []tipLine { return nil }
+
+// ---------- 图表宿主 ----------
+
+// geometry 由画布矩形与内容计算价格区 / 成交量区。
+func geometryFor(r ui.Rect, c chartContent) chartGeometry {
+	l, rr := c.insets()
+	x, w := r.X+l, float32(math.Max(float64(r.W-l-rr), 1))
+	g := chartGeometry{insetL: l, insetR: rr}
+	if c.hasVolume() {
+		volTop := r.H - chartVolumeHeight
+		g.price = ui.Rect{X: x, Y: r.Y + 2, W: w, H: float32(math.Max(float64(volTop-chartXAxisHeight-6), 1))}
+		g.volume = ui.Rect{X: x, Y: r.Y + volTop, W: w, H: chartVolumeHeight - 2}
+		g.hasVol = true
+		return g
+	}
+	g.price = ui.Rect{X: x, Y: r.Y + 2, W: w, H: float32(math.Max(float64(r.H-chartXAxisHeight-4), 1))}
+	return g
+}
+
+// chartHost 是承载图表的元素:内容信号变化时重绘,悬停只重绘光标与提示框。
+// onHover 在悬停序号变化时回调(K 线信息栏使用),离开时 ok 为 false。
+func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHover func(idx int, ok bool)) ui.Element {
+	var box ui.Element
+	hover := -1
+	set := func(i int) {
+		if i == hover {
+			return
+		}
+		hover = i
+		if onHover != nil {
+			onHover(i, i >= 0)
+		}
+		box.Repaint()
+	}
+	el := ui.Box().Ref(&box).Style(s.Width(s.Fill), s.Height(height), s.Position(s.Relative)).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			c := content.Peek()
+			if c == nil {
+				return
+			}
+			pal := m.newPalette(p)
+			g := geometryFor(r, c)
+			c.draw(p, g, pal)
+			if hover >= 0 {
+				drawHover(p, r, g, c, hover, pal)
+			}
+		}).
+		OnPointerMove(func(x, y float32) {
+			c := content.Peek()
+			if c == nil {
+				set(-1)
+				return
+			}
+			b := box.Bounds()
+			g := geometryFor(ui.Rect{X: 0, Y: 0, W: b.W, H: b.H}, c)
+			frac := (x - g.price.X) / g.price.W
+			if frac < -0.02 || frac > 1.02 {
+				set(-1)
+				return
+			}
+			if idx, ok := c.hoverIndex(float32(math.Min(math.Max(float64(frac), 0), 1))); ok {
+				set(idx)
+			} else {
+				set(-1)
+			}
+		}).
+		OnHover(func(in bool) {
+			if !in {
+				set(-1)
+			}
+		})
+	ui.Effect(func() {
+		content.Get()
+		hover = -1
+		box.Repaint()
+	})
+	return el
+}
+
+// drawHover 十字光标竖线、光标点与提示框。
+func drawHover(p *ui.Painter, r ui.Rect, g chartGeometry, c chartContent, idx int, pal chartPalette) {
+	fx, fy, hasY := c.cursor(idx)
+	x := float32(math.Round(float64(g.price.X+g.price.W*fx))) + .5
+	bottom := g.price.Y + g.price.H
+	if g.hasVol {
+		bottom = g.volume.Y + g.volume.H
+	}
+	drawLine(p, x, g.price.Y, x, bottom, .8, pal.text.Alpha(.5))
+	if hasY {
+		p.FillPath((&ui.Path{}).Circle(x, g.price.Y+g.price.H*fy, 3), pal.theme.Resolve(colT1))
+	}
+	lines := c.tooltip(idx, pal)
+	if len(lines) == 0 {
+		return
+	}
+	var maxW, totalH float32
+	layouts := make([]struct {
+		w, h float32
+	}, len(lines))
+	for i, ln := range lines {
+		l := p.ShapeText(ln.Text, chartNumStyle(10.5), 0)
+		layouts[i].w, layouts[i].h = l.Width, l.Height
+		maxW = float32(math.Max(float64(maxW), float64(l.Width)))
+		totalH += l.Height
+	}
+	w, h := float32(math.Ceil(float64(maxW)))+14, float32(math.Ceil(float64(totalH)))+8
+	left := float32(math.Min(math.Max(float64(x-w/2), float64(r.X)), float64(r.X+r.W-w)))
+	box := ui.Rect{X: left, Y: g.price.Y + 4, W: w, H: h}
+	p.Fill(box, colWin.Alpha(.94), 6)
+	p.Border(box, pal.text.Alpha(.25), .5, 6)
+	y := box.Y + 4
+	for i, ln := range lines {
+		drawText(p, ln.Text, box.X+7, y, alignLeft, ln.Color, 10.5, false)
+		y += layouts[i].h
+	}
+}

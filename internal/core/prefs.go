@@ -26,10 +26,12 @@ type PrefsData struct {
 	FloatingClickThrough bool          `json:"floatingClickThrough"`
 	AutoCheckUpdates     bool          `json:"autoCheckUpdates"`
 	LaunchAtLogin        bool          `json:"launchAtLogin"`
-	SkippedUpdateVersion string        `json:"skippedUpdateVersion,omitempty"`
-	LastUpdateCheck      time.Time     `json:"lastUpdateCheck,omitempty"`
-	FloatingOriginX      *float64      `json:"floatingOriginX,omitempty"`
-	FloatingOriginY      *float64      `json:"floatingOriginY,omitempty"`
+	// Appearance 外观主题:""=跟随系统,"light"=浅色,"dark"=深色(不进备份)。
+	Appearance           string    `json:"appearance,omitempty"`
+	SkippedUpdateVersion string    `json:"skippedUpdateVersion,omitempty"`
+	LastUpdateCheck      time.Time `json:"lastUpdateCheck,omitempty"`
+	FloatingOriginX      *float64  `json:"floatingOriginX,omitempty"`
+	FloatingOriginY      *float64  `json:"floatingOriginY,omitempty"`
 }
 
 // Prefs 偏好存储,并发安全。
@@ -79,6 +81,9 @@ func normalizePrefs(d *PrefsData) {
 	}
 	if len(d.Pinned) > MaxPinned {
 		d.Pinned = append([]string(nil), d.Pinned[len(d.Pinned)-MaxPinned:]...)
+	}
+	if d.Appearance != "light" && d.Appearance != "dark" {
+		d.Appearance = ""
 	}
 	d.Pinned = dedupeStrings(d.Pinned)
 	d.FloatingSymbols = dedupeStrings(d.FloatingSymbols)
