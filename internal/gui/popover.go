@@ -205,7 +205,7 @@ func (m *Model) popoverRow(c *ui.Context, it core.WatchItem, clickOpen, hot *ui.
 		}
 	}).Children(func() {
 		ui.Row().Style(
-			s.Align(s.Center), s.Gap(8), s.PaddingX(12), s.Width(s.Fill),
+			s.Align(s.Center), s.Gap(8), s.PaddingX(12), s.Width(s.Fill), s.Radius(6), s.Background(m.tickFlash(q)),
 			s.Height(func() s.Length {
 				if minimal.Get() {
 					return s.Px(30)

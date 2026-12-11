@@ -63,6 +63,8 @@ type Hooks struct {
 	SetLaunchAtLogin func(on bool) error
 	// ApplyFloating 偏好变化后让悬浮窗重新布局(显隐、穿透、位置)。
 	ApplyFloating func()
+	// ResizeFloating 悬浮窗内容尺寸变化时调整窗口(保持右上角不动)。
+	ResizeFloating func(w, h float32)
 	// PickSavePath 弹出系统「存储」面板选择备份导出路径;取消时回调 ok=false。
 	PickSavePath func(suggested string, done func(path string, ok bool))
 	// PickOpenPath 弹出系统「打开」面板选择备份文件;取消时回调 ok=false。
