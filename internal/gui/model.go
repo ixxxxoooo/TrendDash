@@ -63,6 +63,10 @@ type Hooks struct {
 	SetLaunchAtLogin func(on bool) error
 	// ApplyFloating 偏好变化后让悬浮窗重新布局(显隐、穿透、位置)。
 	ApplyFloating func()
+	// PickSavePath 弹出系统「存储」面板选择备份导出路径;取消时回调 ok=false。
+	PickSavePath func(suggested string, done func(path string, ok bool))
+	// PickOpenPath 弹出系统「打开」面板选择备份文件;取消时回调 ok=false。
+	PickOpenPath func(done func(path string, ok bool))
 }
 
 // Model 是界面层共用的应用状态:核心层对象 + 一组信号。
@@ -73,6 +77,7 @@ type Model struct {
 	Store    *core.QuoteStore
 	Sched    *core.Scheduler
 	Searcher *core.Searcher
+	Router   data.Router
 	Clock    core.TradingClock
 	Version  string
 	Hooks    Hooks
@@ -100,6 +105,9 @@ type Model struct {
 
 	// 软件更新状态。
 	Update *ui.Signal[UpdateState]
+	// Providers 各数据源健康状态(设置页打开时每秒刷新);BackupMsg 最近一次备份结果提示。
+	Providers *ui.Signal[[]data.ProviderStatus]
+	BackupMsg *ui.Signal[BackupMsg]
 
 	mu     sync.Mutex
 	quotes map[string]*ui.Signal[QuoteVM]
@@ -114,7 +122,7 @@ type Model struct {
 
 // NewModel 创建应用状态,但不启动调度器(由 Start 启动)。
 func NewModel(env Env) (*Model, error) {
-	m := &Model{Version: env.Version, Dir: env.Dir, now: env.Now, post: env.Post, Clock: core.NewTradingClock()}
+	m := &Model{Router: env.Router, Version: env.Version, Dir: env.Dir, now: env.Now, post: env.Post, Clock: core.NewTradingClock()}
 	if m.now == nil {
 		m.now = time.Now
 	}
@@ -152,6 +160,8 @@ func NewModel(env Env) (*Model, error) {
 	m.Settings = ui.NewSignal(false)
 	m.SettingsJump = ui.NewSignal("")
 	m.Update = ui.NewSignalFunc(UpdateState{}, func(a, b UpdateState) bool { return a == b })
+	m.Providers = ui.NewSignalFunc([]data.ProviderStatus(nil), func(a, b []data.ProviderStatus) bool { return reflect.DeepEqual(a, b) })
+	m.BackupMsg = ui.NewSignal(BackupMsg{})
 
 	m.RedUp = ui.NewMemo(func() bool { return m.PrefsSig.Get().RedUp })
 	m.Stealth = ui.NewMemo(func() bool { return m.PrefsSig.Get().Stealth })
@@ -313,7 +323,12 @@ func (m *Model) WindowHidden() {
 }
 
 // Tick 每秒调用一次:推进「当前时间」信号。
-func (m *Model) Tick() { m.NowSig.Set(m.now().Truncate(time.Second)) }
+func (m *Model) Tick() {
+	m.NowSig.Set(m.now().Truncate(time.Second))
+	if m.Settings.Peek() && m.Router != nil {
+		m.Providers.Set(m.Router.Statuses())
+	}
+}
 
 // Post 把函数切回界面线程。
 func (m *Model) Post(f func()) { m.post(f) }
