@@ -1,63 +1,28 @@
+// TrendDash:macOS 菜单栏行情监控(MyGO 原生 UI)。
+//
+// 环境变量:
+//
+//	TRENDDASH_DATA_DIR  指定数据目录(测试 / 截图用)
+//	TRENDDASH_DEMO=1    使用内置演示数据源,不访问网络
+//
+// 命令行:
+//
+//	--show-main --show-settings --show-floating --show-popover   启动后直接打开对应界面
+//	--pin=sh000001,sz399001                                      覆盖菜单栏固定标的
+//	--export-backup=<路径> / --import-backup=<路径>              无界面备份(完成后退出)
+//
+// @author ixxxxoooo
 package main
 
 import (
 	"log"
+	"os"
 
-	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
+	"github.com/ixxxxoooo/TrendDash/internal/app"
 )
-
-// app is the state the window shows, in signals: the elements that show
-// them change as they do.
-type app struct {
-	name  *ui.Signal[string]
-	count *ui.Signal[int]
-}
-
-func newApp() *app { return &app{name: ui.NewSignal(""), count: ui.NewSignal(0)} }
-
-var (
-	page  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(16), s.Padding(24))
-	title = s.Of(s.FontSize(26), s.FontWeight(s.Bold))
-	muted = s.TextColor(s.Palette.TextMuted)
-)
-
-// view makes the window's interface. It runs once, as the window opens.
-func (a *app) view() {
-	ui.Column().Style(page).Children(func() {
-		ui.Text("TrendDash").Style(title)
-		ui.TextInput(a.name).Placeholder("Your name").Label("Name").Style(s.Width(240))
-		ui.Text(func() string {
-			if n := a.name.Get(); n != "" {
-				return "Hello, " + n + "!"
-			}
-			return "Hello!"
-		}).Style(muted)
-		ui.Row().Style(s.Gap(10)).Children(func() {
-			ui.Button("−").Style(s.Width(44)).OnClick(func() { a.count.Update(func(n int) int { return n - 1 }) })
-			ui.Textf("%d", a.count).Style(s.FontSize(20), s.Width(48), s.TextAlign(s.Center))
-			ui.PrimaryButton("+").Style(s.Width(44)).OnClick(func() { a.count.Update(func(n int) int { return n + 1 }) })
-		})
-	})
-}
 
 func main() {
-	a := newApp()
-	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
-			Title:     "TrendDash",
-			Width:     480,
-			Height:    360,
-			MinWidth:  320,
-			MinHeight: 280,
-			// Opens where the user left it last time.
-			StateKey: "main",
-			// The window shows the interface MyGo draws, not a web page.
-			Content: ui.View(a.view),
-		})
-	})
-	if err := mygo.App.Run(); err != nil {
+	if err := app.New(os.Args[1:]).Run(); err != nil {
 		log.Fatal(err)
 	}
 }

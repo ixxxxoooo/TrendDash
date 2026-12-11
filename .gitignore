@@ -1,6 +1,7 @@
-/build/
-/.mygo/
-mygo_windows_*.syso
-/dist/
 .DS_Store
+/.mygo/
+/build/
+/dist/
+build/
 mygo-update.key
+mygo_windows_*.syso
