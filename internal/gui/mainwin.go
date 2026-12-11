@@ -381,9 +381,17 @@ func (m *Model) addPopover(c *ui.Context, st *mainState) {
 		return out
 	}, func(a, b []string) bool { return strings.Join(a, "\x00") == strings.Join(b, "\x00") })
 	// 目标分组:名称无效时回退第一个分组。
-	if !contains(names.Peek(), st.addName.Peek()) && len(names.Peek()) > 0 {
-		st.addName.Set(names.Peek()[0])
-	}
+	ui.Watch(func() string {
+		list := names.Get()
+		if len(list) == 0 || contains(list, st.addName.Get()) {
+			return ""
+		}
+		return list[0]
+	}, func(first, _ string) {
+		if first != "" {
+			st.addName.Set(first)
+		}
+	})
 	groupID := func() string {
 		for _, g := range m.GroupsSig.Get() {
 			if g.Name == st.addName.Get() {

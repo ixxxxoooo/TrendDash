@@ -67,8 +67,8 @@ type QuoteStore struct {
 
 	lastAttempt time.Time
 	refreshMu   sync.Mutex
-	refreshWG   sync.WaitGroup
-	refreshingF bool
+	// inflight 非 nil 表示有一次刷新在途;完成时关闭。后来者等它结束后直接返回(在途复用)。
+	inflight chan struct{}
 
 	minuteCache    map[data.Symbol]minuteCacheEntry
 	minuteInflight map[data.Symbol]*minuteFlight
@@ -187,9 +187,12 @@ func (s *QuoteStore) Refresh(ctx context.Context, reason RefreshReason) {
 		return
 	}
 	s.refreshMu.Lock()
-	if s.refreshingF {
+	if ch := s.inflight; ch != nil {
 		s.refreshMu.Unlock()
-		s.refreshWG.Wait()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+		}
 		return
 	}
 	now := s.now()
@@ -208,8 +211,8 @@ func (s *QuoteStore) Refresh(ctx context.Context, reason RefreshReason) {
 		s.refreshMu.Unlock()
 		return
 	}
-	s.refreshingF = true
-	s.refreshWG.Add(1)
+	done := make(chan struct{})
+	s.inflight = done
 	s.mu.Lock()
 	s.refreshing = true
 	s.mu.Unlock()
@@ -221,8 +224,8 @@ func (s *QuoteStore) Refresh(ctx context.Context, reason RefreshReason) {
 	s.refreshing = false
 	s.mu.Unlock()
 	s.refreshMu.Lock()
-	s.refreshingF = false
-	s.refreshWG.Done()
+	s.inflight = nil
+	close(done)
 	s.refreshMu.Unlock()
 	s.Notify()
 }

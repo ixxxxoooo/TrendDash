@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,7 +16,7 @@ type DemoRouter struct {
 	// Now 返回「当前时间」;为空用 time.Now。测试里固定下来,保证截图稳定。
 	Now func() time.Time
 	// Tick 每调用一次 Quotes 递增,使价格产生微小波动(演示闪色)。
-	tick int
+	tick atomic.Int64
 }
 
 // NewDemoRouter 创建离线演示路由。
@@ -100,7 +101,7 @@ func ptr[T any](v T) *T { return &v }
 
 // Quotes 实现 Router。
 func (d *DemoRouter) Quotes(_ context.Context, symbols []Symbol) (Routed[[]Quote], error) {
-	d.tick++
+	tick := d.tick.Add(1)
 	out := make([]Quote, 0, len(symbols))
 	for _, sym := range symbols {
 		se := d.demoMinute(sym)
@@ -113,7 +114,7 @@ func (d *DemoRouter) Quotes(_ context.Context, symbols []Symbol) (Routed[[]Quote
 			hi, lo = math.Max(hi, b.Price), math.Min(lo, b.Price)
 		}
 		// 让价格随调用次数轻微波动,用于演示闪色。
-		jitter := math.Sin(float64(d.tick)+float64(len(sym.Code))) * se.PrevClose * 0.0004
+		jitter := math.Sin(float64(tick)+float64(len(sym.Code))) * se.PrevClose * 0.0004
 		price := round(last+jitter, *se.DecimalsHint)
 		r := demoSeed("q:" + sym.Full())
 		name := demoNames[sym.Full()]

@@ -110,9 +110,11 @@ func (m *Model) settingsView(c *ui.Context) {
 		}
 	}
 	// 进入设置页就让数据源状态立即可见(之后每秒由 Tick 刷新)。
-	if m.Router != nil {
-		m.Providers.Set(m.Router.Statuses())
-	}
+	ui.Watch(func() bool { return m.Router != nil }, func(ok, _ bool) {
+		if ok {
+			m.Providers.Set(m.Router.Statuses())
+		}
+	})
 	// 其它窗口请求「打开设置并跳到某分区」。
 	ui.Watch(m.SettingsJump.Get, func(id, _ string) {
 		if id == "" {

@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ func newTestModel(t testing.TB) *Model {
 	t.Helper()
 	router := data.NewDemoRouter()
 	router.Now = func() time.Time { return fixedNow }
-	m, err := NewModel(Env{Router: router, Version: "1.0.0", Now: func() time.Time { return fixedNow }})
+	m, err := NewModel(Env{Router: router, Post: testPost, Version: "1.0.0", Now: func() time.Time { return fixedNow }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,5 +67,34 @@ func checkClean(t testing.TB, tt *ui.Tester) {
 	}
 	if u := tt.StaticEffects(); len(u) > 0 {
 		t.Errorf("存在永不重跑的 Effect/Watch: %v", u)
+	}
+}
+
+// 测试里的「界面线程」就是测试 goroutine:后台 goroutine 通过 Post 投递的函数先入队,
+// 由 settle / drainPosts 在测试 goroutine 上执行,这样信号读写不会跨线程(-race 干净)。
+var postQueue struct {
+	mu sync.Mutex
+	fs []func()
+}
+
+func testPost(f func()) {
+	postQueue.mu.Lock()
+	postQueue.fs = append(postQueue.fs, f)
+	postQueue.mu.Unlock()
+}
+
+// drainPosts 执行队列里所有已投递的函数(含执行过程中新投递的)。
+func drainPosts() {
+	for {
+		postQueue.mu.Lock()
+		fs := postQueue.fs
+		postQueue.fs = nil
+		postQueue.mu.Unlock()
+		if len(fs) == 0 {
+			return
+		}
+		for _, f := range fs {
+			f()
+		}
 	}
 }

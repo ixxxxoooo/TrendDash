@@ -20,7 +20,10 @@ func newMainTester(t *testing.T) (*Model, *ui.Tester) {
 // settle 等待异步加载并推进动画时钟。
 func settle(tt *ui.Tester) {
 	time.Sleep(250 * time.Millisecond)
+	drainPosts()
 	tt.Advance(1200 * time.Millisecond)
+	drainPosts()
+	tt.Advance(50 * time.Millisecond)
 }
 
 func TestMainWindowRenders(t *testing.T) {

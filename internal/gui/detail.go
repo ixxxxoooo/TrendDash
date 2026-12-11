@@ -476,19 +476,21 @@ func (m *Model) chartArea(sym data.Symbol, mode *ui.Signal[string], content char
 					}
 					return "分时"
 				}
-				switch state.Get() {
-				case chartLoading:
-					ui.Spinner()
-					ui.Text(func() string { return period() + "加载中…" }).Style(s.FontSize(12))
-				case chartFailed:
-					ui.Icon(icon("warn")).Style(s.Width(26), s.Height(26), s.TextColor(colT3))
-					ui.Text(func() string { return period() + "加载失败(腾讯、新浪均无响应)" }).Style(s.FontSize(12))
-					ui.Text("正在自动重试(退避 2/4/8/16/20 秒)").Style(s.FontSize(11), s.TextColor(colT3))
-					textBtn("立即重试", btnOpt{}, func() { retry.Update(func(n int) int { return n + 1 }) })
-				default:
-					ui.Icon(icon("chart")).Style(s.Width(26), s.Height(26), s.TextColor(colT3))
-					ui.Text(func() string { return "暂无" + period() + "数据" }).Style(s.FontSize(12))
-				}
+				ui.DynamicOn(state.Get, func(st chartState) {
+					switch st {
+					case chartLoading:
+						ui.Spinner()
+						ui.Text(func() string { return period() + "加载中…" }).Style(s.FontSize(12))
+					case chartFailed:
+						ui.Icon(icon("warn")).Style(s.Width(26), s.Height(26), s.TextColor(colT3))
+						ui.Text(func() string { return period() + "加载失败(腾讯、新浪均无响应)" }).Style(s.FontSize(12))
+						ui.Text("正在自动重试(退避 2/4/8/16/20 秒)").Style(s.FontSize(11), s.TextColor(colT3))
+						textBtn("立即重试", btnOpt{}, func() { retry.Update(func(n int) int { return n + 1 }) })
+					default:
+						ui.Icon(icon("chart")).Style(s.Width(26), s.Height(26), s.TextColor(colT3))
+						ui.Text(func() string { return "暂无" + period() + "数据" }).Style(s.FontSize(12))
+					}
+				})
 			})
 		})
 	})
