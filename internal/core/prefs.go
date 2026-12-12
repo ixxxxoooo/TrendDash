@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -9,12 +10,22 @@ import (
 
 // PrefsData 用户偏好快照(可序列化)。
 type PrefsData struct {
-	RefreshInterval      int           `json:"refreshInterval"`
-	RedUp                bool          `json:"redUp"`
-	Stealth              bool          `json:"stealth"`
-	MenuBarLabel         LabelMode     `json:"menuBarLabel"`
-	MenuBarCompact       bool          `json:"menuBarCompact"`
-	MenuBarRotate        bool          `json:"menuBarRotate"`
+	RefreshInterval int       `json:"refreshInterval"`
+	RedUp           bool      `json:"redUp"`
+	Stealth         bool      `json:"stealth"`
+	MenuBarLabel    LabelMode `json:"menuBarLabel"`
+	// MenuBarCompact / MenuBarRotate 是 1.0 的旧字段,仅用于读取旧偏好时迁移
+	// (紧凑 → 名称标识「不显示」,轮播 → 显示内容「轮播」),归一化后恒为 false。
+	MenuBarCompact bool `json:"menuBarCompact,omitempty"`
+	MenuBarRotate  bool `json:"menuBarRotate,omitempty"`
+	// TrayContent 菜单栏显示内容;TraySymbol 是「指定标的」模式显示的那一只(必须在 Pinned 里)。
+	TrayContent TrayContent `json:"trayContent"`
+	TraySymbol  string      `json:"traySymbol,omitempty"`
+	// TrayMetric 文字模式显示的信息;TrayArrow 在文字前加 ▲▼ 表达涨跌方向;
+	// TrayIconTint 仅图标模式下让图标按涨跌着色。
+	TrayMetric           TrayMetric    `json:"trayMetric"`
+	TrayArrow            bool          `json:"trayArrow"`
+	TrayIconTint         bool          `json:"trayIconTint"`
 	Pinned               []string      `json:"pinnedSymbols"`
 	PopoverMinimal       bool          `json:"popoverMinimal"`
 	FloatingVisible      bool          `json:"floatingVisible"`
@@ -47,6 +58,10 @@ func defaultPrefsData() PrefsData {
 		RefreshInterval:  3,
 		RedUp:            true,
 		MenuBarLabel:     LabelName,
+		TrayContent:      TrayContentSymbol,
+		TraySymbol:       "sh000001",
+		TrayMetric:       TrayMetricPricePct,
+		TrayArrow:        true,
 		Pinned:           []string{"sh000001"},
 		FloatingStyle:    StyleList,
 		FloatingOpacity:  0.85,
@@ -56,10 +71,33 @@ func defaultPrefsData() PrefsData {
 }
 
 func normalizePrefs(d *PrefsData) {
+	// 旧版(1.0)偏好没有 TrayContent:把紧凑 / 轮播迁移到新字段,新开关取默认值。
+	if d.TrayContent == "" {
+		d.TrayContent = TrayContentSymbol
+		if d.MenuBarRotate && len(d.Pinned) > 1 {
+			d.TrayContent = TrayContentRotate
+		}
+		d.TrayMetric = TrayMetricPricePct
+		d.TrayArrow = true
+	}
+	if d.MenuBarCompact {
+		d.MenuBarLabel = LabelNone
+	}
+	d.MenuBarCompact, d.MenuBarRotate = false, false
+	switch d.TrayContent {
+	case TrayContentSymbol, TrayContentRotate, TrayContentIcon:
+	default:
+		d.TrayContent = TrayContentSymbol
+	}
+	switch d.TrayMetric {
+	case TrayMetricPricePct, TrayMetricPrice, TrayMetricPct, TrayMetricChangePct:
+	default:
+		d.TrayMetric = TrayMetricPricePct
+	}
 	if !intervalAllowed(d.RefreshInterval) {
 		d.RefreshInterval = 3
 	}
-	if d.MenuBarLabel != LabelName && d.MenuBarLabel != LabelCode {
+	if d.MenuBarLabel != LabelName && d.MenuBarLabel != LabelCode && d.MenuBarLabel != LabelNone {
 		d.MenuBarLabel = LabelName
 	}
 	switch d.FloatingStyle {
@@ -87,6 +125,13 @@ func normalizePrefs(d *PrefsData) {
 	}
 	d.Pinned = dedupeStrings(d.Pinned)
 	d.FloatingSymbols = dedupeStrings(d.FloatingSymbols)
+	// 指定标的必须在菜单栏标的里,否则回落到第一只。
+	if !slices.Contains(d.Pinned, d.TraySymbol) {
+		d.TraySymbol = ""
+		if len(d.Pinned) > 0 {
+			d.TraySymbol = d.Pinned[0]
+		}
+	}
 }
 
 func intervalAllowed(v int) bool {
@@ -198,6 +243,10 @@ func (p *Prefs) TogglePinned(sym data.Symbol) {
 		for len(d.Pinned) > MaxPinned {
 			d.Pinned = d.Pinned[1:]
 		}
+		// 「指定标的」模式下,刚固定的标的就是用户想在菜单栏看到的那一只。
+		if d.TrayContent == TrayContentSymbol {
+			d.TraySymbol = full
+		}
 	})
 }
 
@@ -253,9 +302,15 @@ func (p *Prefs) exportSettings() BackupSettings {
 	return BackupSettings{
 		RefreshInterval:      &d.RefreshInterval,
 		RedUp:                &d.RedUp,
-		MenuBarLabel:         ptrString(string(d.MenuBarLabel)),
-		MenuBarCompact:       &d.MenuBarCompact,
-		MenuBarRotate:        &d.MenuBarRotate,
+		MenuBarLabel:         ptrString(string(legacyLabel(d.MenuBarLabel))),
+		MenuBarCompact:       boolPtr(d.MenuBarLabel == LabelNone),
+		MenuBarRotate:        boolPtr(d.TrayContent == TrayContentRotate),
+		TrayContent:          ptrString(string(d.TrayContent)),
+		TraySymbol:           ptrString(d.TraySymbol),
+		TrayMetric:           ptrString(string(d.TrayMetric)),
+		TrayArrow:            &d.TrayArrow,
+		TrayIconTint:         &d.TrayIconTint,
+		MenuBarLabelV2:       ptrString(string(d.MenuBarLabel)),
 		PinnedSymbols:        append([]string(nil), d.Pinned...),
 		PopoverMinimal:       &d.PopoverMinimal,
 		FloatingStyle:        ptrString(string(d.FloatingStyle)),
@@ -277,19 +332,40 @@ func (p *Prefs) applyImportedSettings(s BackupSettings) {
 		if s.RedUp != nil {
 			d.RedUp = *s.RedUp
 		}
+		// 先应用旧版字段(1.0 及 Swift 版备份),再让新字段覆盖。
 		if s.MenuBarLabel != nil {
-			if *s.MenuBarLabel == string(LabelName) || *s.MenuBarLabel == string(LabelCode) {
-				d.MenuBarLabel = LabelMode(*s.MenuBarLabel)
-			}
+			d.MenuBarLabel = LabelMode(*s.MenuBarLabel)
 		}
-		if s.MenuBarCompact != nil {
-			d.MenuBarCompact = *s.MenuBarCompact
+		if s.MenuBarCompact != nil && *s.MenuBarCompact {
+			d.MenuBarLabel = LabelNone
 		}
 		if s.MenuBarRotate != nil {
-			d.MenuBarRotate = *s.MenuBarRotate
+			if *s.MenuBarRotate {
+				d.TrayContent = TrayContentRotate
+			} else if d.TrayContent == TrayContentRotate {
+				d.TrayContent = TrayContentSymbol
+			}
+		}
+		if s.MenuBarLabelV2 != nil {
+			d.MenuBarLabel = LabelMode(*s.MenuBarLabelV2)
 		}
 		if s.PinnedSymbols != nil {
 			d.Pinned = append([]string(nil), s.PinnedSymbols...)
+		}
+		if s.TrayContent != nil {
+			d.TrayContent = TrayContent(*s.TrayContent)
+		}
+		if s.TraySymbol != nil {
+			d.TraySymbol = *s.TraySymbol
+		}
+		if s.TrayMetric != nil {
+			d.TrayMetric = TrayMetric(*s.TrayMetric)
+		}
+		if s.TrayArrow != nil {
+			d.TrayArrow = *s.TrayArrow
+		}
+		if s.TrayIconTint != nil {
+			d.TrayIconTint = *s.TrayIconTint
 		}
 		if s.PopoverMinimal != nil {
 			d.PopoverMinimal = *s.PopoverMinimal
@@ -319,3 +395,12 @@ func (p *Prefs) applyImportedSettings(s BackupSettings) {
 }
 
 func ptrString(s string) *string { return &s }
+func boolPtr(b bool) *bool       { return &b }
+
+// legacyLabel 旧版只认识 name / code,「不显示」导出为 name 并另用 compact 表达。
+func legacyLabel(l LabelMode) LabelMode {
+	if l == LabelNone {
+		return LabelName
+	}
+	return l
+}

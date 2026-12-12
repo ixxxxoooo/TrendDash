@@ -49,11 +49,18 @@ type BackupGroup struct {
 
 // BackupSettings 备份中的偏好(字段可选)。
 type BackupSettings struct {
-	RefreshInterval      *int     `json:"refreshInterval,omitempty"`
-	RedUp                *bool    `json:"redUp,omitempty"`
-	MenuBarLabel         *string  `json:"menuBarLabel,omitempty"`
-	MenuBarCompact       *bool    `json:"menuBarCompact,omitempty"`
-	MenuBarRotate        *bool    `json:"menuBarRotate,omitempty"`
+	RefreshInterval *int    `json:"refreshInterval,omitempty"`
+	RedUp           *bool   `json:"redUp,omitempty"`
+	MenuBarLabel    *string `json:"menuBarLabel,omitempty"`
+	MenuBarCompact  *bool   `json:"menuBarCompact,omitempty"`
+	MenuBarRotate   *bool   `json:"menuBarRotate,omitempty"`
+	// 以下为 1.1 新增的菜单栏选项;旧版本读取时会忽略。
+	MenuBarLabelV2       *string  `json:"menuBarLabelV2,omitempty"`
+	TrayContent          *string  `json:"trayContent,omitempty"`
+	TraySymbol           *string  `json:"traySymbol,omitempty"`
+	TrayMetric           *string  `json:"trayMetric,omitempty"`
+	TrayArrow            *bool    `json:"trayArrow,omitempty"`
+	TrayIconTint         *bool    `json:"trayIconTint,omitempty"`
 	PinnedSymbols        []string `json:"pinnedSymbols,omitempty"`
 	PopoverMinimal       *bool    `json:"popoverMinimal,omitempty"`
 	FloatingStyle        *string  `json:"floatingStyle,omitempty"`
@@ -240,6 +247,32 @@ func sanitizeBackupSettings(s BackupSettings) BackupSettings {
 	if s.MenuBarLabel != nil {
 		if *s.MenuBarLabel != string(LabelName) && *s.MenuBarLabel != string(LabelCode) {
 			s.MenuBarLabel = nil
+		}
+	}
+	if s.MenuBarLabelV2 != nil {
+		switch LabelMode(*s.MenuBarLabelV2) {
+		case LabelName, LabelCode, LabelNone:
+		default:
+			s.MenuBarLabelV2 = nil
+		}
+	}
+	if s.TrayContent != nil {
+		switch TrayContent(*s.TrayContent) {
+		case TrayContentSymbol, TrayContentRotate, TrayContentIcon:
+		default:
+			s.TrayContent = nil
+		}
+	}
+	if s.TrayMetric != nil {
+		switch TrayMetric(*s.TrayMetric) {
+		case TrayMetricPricePct, TrayMetricPrice, TrayMetricPct, TrayMetricChangePct:
+		default:
+			s.TrayMetric = nil
+		}
+	}
+	if s.TraySymbol != nil {
+		if _, ok := data.ParseSymbol(*s.TraySymbol); !ok {
+			s.TraySymbol = nil
 		}
 	}
 	if s.FloatingStyle != nil {

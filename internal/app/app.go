@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 	"github.com/ixxxxoooo/TrendDash/internal/gui"
 )
@@ -301,7 +302,23 @@ func (a *App) handleLaunchArgs() {
 	for _, x := range a.args {
 		if v, ok := strings.CutPrefix(x, "--pin="); ok {
 			list := strings.Split(v, ",")
-			a.m.UpdatePrefs(func(p *corePrefs) { p.Pinned = list })
+			a.m.UpdatePrefs(func(p *corePrefs) { p.Pinned = list; p.TraySymbol = list[0] })
+		}
+		// 以下参数用于验收与截图:直接指定菜单栏的显示方式。
+		if v, ok := strings.CutPrefix(x, "--tray="); ok {
+			a.m.UpdatePrefs(func(p *corePrefs) { p.TrayContent = core.TrayContent(v) })
+		}
+		if v, ok := strings.CutPrefix(x, "--tray-metric="); ok {
+			a.m.UpdatePrefs(func(p *corePrefs) { p.TrayMetric = core.TrayMetric(v) })
+		}
+		if v, ok := strings.CutPrefix(x, "--tray-label="); ok {
+			a.m.UpdatePrefs(func(p *corePrefs) { p.MenuBarLabel = core.LabelMode(v) })
+		}
+		if v, ok := strings.CutPrefix(x, "--tray-arrow="); ok {
+			a.m.UpdatePrefs(func(p *corePrefs) { p.TrayArrow = v == "1" })
+		}
+		if v, ok := strings.CutPrefix(x, "--tray-tint="); ok {
+			a.m.UpdatePrefs(func(p *corePrefs) { p.TrayIconTint = v == "1" })
 		}
 	}
 	if has("--show-floating") {

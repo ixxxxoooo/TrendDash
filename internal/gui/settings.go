@@ -41,6 +41,20 @@ func (g *group) frm(label, desc any, ctrl func()) {
 		hairline()
 	}
 	g.n++
+	formRow(label, desc, ctrl)
+}
+
+// frmWhen 仅在条件成立时出现的表单行(自带上方分隔线,需排在至少一个常驻行之后)。
+func (g *group) frmWhen(cond func() bool, label, desc any, ctrl func()) {
+	g.n++
+	ui.Show(cond, func() {
+		hairline()
+		formRow(label, desc, ctrl)
+	})
+}
+
+// formRow 画一行表单。
+func formRow(label, desc any, ctrl func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.PaddingX(14), s.PaddingY(9), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(1)).Children(func() {
 			if label != nil && label != "" {
@@ -210,18 +224,101 @@ func (m *Model) pinnedChips(list func(core.PrefsData) []string, remove func(full
 }
 
 func (m *Model) secMenubar() ui.Element {
+	cfg := m.PrefsSig.Get
+	// 文字模式:有菜单栏标的且显示内容不是「仅图标」。此时不显示任何图标。
+	isText := func() bool { c := cfg(); return len(c.Pinned) > 0 && c.TrayContent != core.TrayContentIcon }
+	needSymbol := func() bool {
+		c := cfg()
+		return len(c.Pinned) > 0 && (c.TrayContent == core.TrayContentSymbol || (c.TrayContent == core.TrayContentIcon && c.TrayIconTint))
+	}
 	return section("菜单栏", func(g *group) {
-		g.frm("标识显示", nil, m.prefSeg([]segOpt{{"name", "股票名称"}, {"code", "股票代码"}},
+		g.frm("预览", "与菜单栏实时一致", m.trayPreview)
+		g.frm("显示内容", func() string {
+			c := cfg()
+			switch {
+			case len(c.Pinned) == 0:
+				return "还没有菜单栏标的:在标的上点图钉即可加入,此时仅显示图标。显示文字时不再附带图标。"
+			case c.TrayContent == core.TrayContentIcon:
+				return "只显示 TrendDash 图标,不占用菜单栏宽度。显示文字时不再附带图标。"
+			case c.TrayContent == core.TrayContentRotate && len(c.Pinned) > 1:
+				return "每 5 秒切换下一只菜单栏标的。显示文字时不再附带图标。"
+			case c.TrayContent == core.TrayContentRotate:
+				return "至少固定 2 只才会轮播,当前只显示这一只。显示文字时不再附带图标。"
+			}
+			return "固定显示你指定的那一只。显示文字时不再附带图标。"
+		}, m.prefSeg([]segOpt{{"symbol", "指定标的"}, {"rotate", "轮播"}, {"icon", "仅图标"}},
+			func(p core.PrefsData) string { return string(p.TrayContent) },
+			func(p *core.PrefsData, v string) { p.TrayContent = core.TrayContent(v) }))
+		g.frmWhen(needSymbol, func() string {
+			if cfg().TrayContent == core.TrayContentIcon {
+				return "着色依据"
+			}
+			return "显示哪一只"
+		}, "只能从下面的「菜单栏标的」里选", m.traySymbolPicker)
+		g.frmWhen(isText, "显示信息", nil, m.prefSeg(
+			[]segOpt{{"price_pct", "价格 + 涨跌幅"}, {"price", "价格"}, {"pct", "涨跌幅"}, {"chg_pct", "涨跌额 + 涨跌幅"}},
+			func(p core.PrefsData) string { return string(p.TrayMetric) },
+			func(p *core.PrefsData, v string) { p.TrayMetric = core.TrayMetric(v) }))
+		g.frmWhen(isText, "名称标识", nil, m.prefSeg([]segOpt{{"name", "名称"}, {"code", "代码"}, {"none", "不显示"}},
 			func(p core.PrefsData) string { return string(p.MenuBarLabel) },
 			func(p *core.PrefsData, v string) { p.MenuBarLabel = core.LabelMode(v) }))
-		g.frm("紧凑模式(只显示价格与涨跌幅)", nil,
-			m.prefToggle("紧凑模式", func(p core.PrefsData) bool { return p.MenuBarCompact }, func(p *core.PrefsData, v bool) { p.MenuBarCompact = v }))
-		g.frm("多只固定时轮播(每 5 秒切换)", nil,
-			m.prefToggle("轮播", func(p core.PrefsData) bool { return p.MenuBarRotate }, func(p *core.PrefsData, v bool) { p.MenuBarRotate = v }))
-		g.frm(fmt.Sprintf("固定在菜单栏(最多 %d 只)", core.MaxPinned), nil,
+		g.frmWhen(isText, "涨跌箭头 ▲▼", "菜单栏文字无法着色,用箭头表达涨跌方向(色盲友好)",
+			m.prefToggle("涨跌箭头", func(p core.PrefsData) bool { return p.TrayArrow }, func(p *core.PrefsData, v bool) { p.TrayArrow = v }))
+		g.frmWhen(func() bool { return !isText() }, "图标随涨跌着色", "开:图标按所选标的涨跌显示红 / 绿;关:跟随系统菜单栏的黑 / 白",
+			m.prefToggle("图标随涨跌着色", func(p core.PrefsData) bool { return p.TrayIconTint }, func(p *core.PrefsData, v bool) { p.TrayIconTint = v }))
+		g.frm(fmt.Sprintf("菜单栏标的(最多 %d 只)", core.MaxPinned), "轮播与「指定标的」都从这里选;在任意标的上点图钉即可加入",
 			m.pinnedChips(func(p core.PrefsData) []string { return p.Pinned }, func(full string) { m.TogglePinned(full) }))
 		g.frm("Popover 极简模式(仅名称与涨跌幅)", nil,
 			m.prefToggle("Popover 极简模式", func(p core.PrefsData) bool { return p.PopoverMinimal }, func(p *core.PrefsData, v bool) { p.PopoverMinimal = v }))
+	})
+}
+
+// traySymbolPicker 在菜单栏标的里挑一只(分段控件随标的列表变化)。
+func (m *Model) traySymbolPicker() {
+	ui.Dynamic(func() {
+		pinned := m.PrefsSig.Get().Pinned
+		opts := make([]segOpt, 0, len(pinned))
+		for _, full := range pinned {
+			opts = append(opts, segOpt{Value: full, Title: m.SymbolName(full)})
+		}
+		segmented(opts, func() string { return m.PrefsSig.Get().TraySymbol }, func(v string) {
+			m.UpdatePrefs(func(p *core.PrefsData) { p.TraySymbol = v })
+		})
+	})
+}
+
+// trayPreviewState 菜单栏预览的内容快照(可比较,变化时才重建)。
+type trayPreviewState struct {
+	title string
+	tint  bool
+	trend data.Trend
+	has   bool
+}
+
+// trayPreview 仿菜单栏的小条:文字模式显示标题,仅图标模式显示品牌图标。
+func (m *Model) trayPreview() {
+	state := func() trayPreviewState {
+		m.PrefsSig.Get()
+		now := m.NowSig.Get() // 每秒推进,行情变化随之刷新
+		info := m.Tray(int(now.Unix() / 5))
+		return trayPreviewState{title: info.Title, tint: info.Tint, trend: info.Trend, has: info.HasQuote}
+	}
+	ui.Row().Style(s.Background(colChip), s.Radius(7), s.PaddingX(10), s.Height(28), s.Align(s.Center), s.Justify(s.Center),
+		s.FontSize(12.5), tnum, s.MinWidth(96), s.NoShrink(true)).Children(func() {
+		ui.DynamicOn(state, func(st trayPreviewState) {
+			if st.title != "" {
+				ui.Text(st.title).Style(s.NoWrap(true))
+				return
+			}
+			col := colT1
+			if st.tint {
+				col = m.trendColor(st.trend)
+				if !st.has {
+					col = colT2
+				}
+			}
+			ui.Icon(glyphIcon()).Style(s.Width(18), s.Height(18), s.TextColor(col))
+		})
 	})
 }
 

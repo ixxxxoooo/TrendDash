@@ -156,7 +156,7 @@
     return `<svg class="logo-svg" width="${size}" height="${size}" viewBox="0 0 1024 1024" role="img" aria-label="TrendDash 应用图标"><defs>
       <linearGradient id="${u}p" x1="100" y1="100" x2="924" y2="924" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2A3C72"/><stop offset="1" stop-color="#0A1128"/></linearGradient>
       <linearGradient id="${u}s" x1="0" y1="100" x2="0" y2="430" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-      <linearGradient id="${u}l" x1="236" y1="0" x2="772" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff"/></linearGradient>
+      <linearGradient id="${u}l" x1="236" y1="0" x2="772" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff"/></linearGradient>
       <clipPath id="${u}c"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
       <mask id="${u}m"><rect width="1024" height="1024" fill="#fff"/><circle cx="772" cy="292" r="76" fill="#000"/></mask>
       <filter id="${u}f" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#000" flood-opacity=".35"/></filter></defs>
@@ -180,11 +180,12 @@
   TD.removeItem = (id) => { TD.state.groups.forEach((g) => (g.items = g.items.filter((x) => x !== id))); const p = TD.state.prefs; p.pinned = p.pinned.filter((x) => x !== id); if (!p.pinned.includes(p.traySymbol)) p.traySymbol = p.pinned[0] || ''; p.floatingSymbols = p.floatingSymbols.filter((x) => x !== id); if (TD.state.sel === id) TD.state.sel = TD.allItems()[0] || null; TD.save(); };
   TD.match = (kw, s) => { kw = kw.trim().toLowerCase(); if (!kw) return true; return s.name.toLowerCase().includes(kw) || s.code.toLowerCase().includes(kw) || s.py.toLowerCase().includes(kw); };
   TD.MAX_PIN = 5;
-  // 固定 = 加入菜单栏候选列表(轮播池);指定显示的标的必须在列表里,不在则回落到第一只。
+  // 固定 = 加入菜单栏标的列表(轮播池);「指定标的」模式下新固定的那一只立即成为显示对象;
+  // 指定值必须在列表里,取消固定后回落到第一只。
   TD.togglePin = (id) => {
     const p = TD.state.prefs;
     if (p.pinned.includes(id)) p.pinned = p.pinned.filter((x) => x !== id);
-    else { p.pinned.push(id); while (p.pinned.length > TD.MAX_PIN) p.pinned.shift(); if (!p.pinned.includes(p.traySymbol)) p.traySymbol = id; }
+    else { p.pinned.push(id); while (p.pinned.length > TD.MAX_PIN) p.pinned.shift(); if (p.trayContent === 'symbol') p.traySymbol = id; }
     if (!p.pinned.includes(p.traySymbol)) p.traySymbol = p.pinned[0] || '';
     TD.save();
   };

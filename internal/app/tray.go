@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/ixxxxoooo/TrendDash/internal/brand"
+	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 )
 
@@ -15,9 +17,9 @@ type trayStamp struct {
 
 // iconStamp 记录上次设置的图标参数。
 type iconStamp struct {
-	empty, has, redUp, stealth, dark bool
-	trend                            data.Trend
-	set                              bool
+	kind                 int
+	redUp, stealth, dark bool
+	set                  bool
 }
 
 // createTray 创建菜单栏常驻项并绑定点击:左键切换 Popover,右键弹菜单。
@@ -50,7 +52,11 @@ func (a *App) updateTray() {
 	dark := a.dark.Load()
 
 	a.trayMu.Lock()
-	icon := iconStamp{empty: info.Empty, has: info.HasQuote, redUp: info.RedUp, stealth: info.Stealth, dark: dark, trend: info.Trend, set: true}
+	kind := brand.Kind(info.Title != "", info.Tint, info.HasQuote, info.Trend)
+	icon := iconStamp{kind: kind, set: true}
+	if kind != brand.KindTemplate && kind != brand.KindBlank {
+		icon.redUp, icon.stealth, icon.dark = info.RedUp, info.Stealth, dark
+	}
 	setIcon := icon != a.lastIcon
 	if setIcon {
 		a.lastIcon = icon
@@ -63,7 +69,7 @@ func (a *App) updateTray() {
 	a.trayMu.Unlock()
 
 	if setIcon {
-		png, tmpl := trendIcon(info.Empty, info.Trend, info.HasQuote, info.RedUp, info.Stealth, dark)
+		png, tmpl := brand.Glyph(kind, info.RedUp, info.Stealth, dark)
 		if err := t.SetIcon(png, tmpl); err != nil {
 			log.Println("设置菜单栏图标失败:", err)
 		}
@@ -90,6 +96,7 @@ func (a *App) showTrayMenu() {
 	}
 	items := []*mygo.MenuItem{
 		{Label: "打开主面板", Click: click(func() { a.showMain("", false, "") })},
+		{Label: "菜单栏显示", Submenu: a.trayDisplayMenu(click)},
 		{Label: floatTitle, Accelerator: "Alt+Cmd+F", Click: click(a.toggleFloating)},
 		{Label: "立即刷新", Click: click(func() { a.m.Sched.RefreshOnDemand() })},
 		{Label: "偏好设置…", Accelerator: "CmdOrCtrl+,", Click: click(func() { a.showMain("", true, "") })},
@@ -108,4 +115,38 @@ func (a *App) toggleFloating() {
 	a.boss = false
 	a.m.UpdatePrefs(func(p *corePrefs) { p.FloatingVisible = !p.FloatingVisible })
 	a.applyFloating()
+}
+
+// trayDisplayMenu 「菜单栏显示」子菜单:快速切换仅图标 / 轮播 / 指定某一只(✓ 标记当前)。
+func (a *App) trayDisplayMenu(click func(func()) func(*mygo.MenuItem, *mygo.Window)) []*mygo.MenuItem {
+	p := a.m.Prefs.Get()
+	set := func(content core.TrayContent, symbol string) func(*mygo.MenuItem, *mygo.Window) {
+		return click(func() {
+			a.m.UpdatePrefs(func(d *corePrefs) {
+				d.TrayContent = content
+				if symbol != "" {
+					d.TraySymbol = symbol
+				}
+			})
+		})
+	}
+	items := []*mygo.MenuItem{
+		{Label: "仅图标", Type: mygo.MenuItemCheckbox, Checked: p.TrayContent == core.TrayContentIcon, Click: set(core.TrayContentIcon, "")},
+		{Label: "轮播", Type: mygo.MenuItemCheckbox, Checked: p.TrayContent == core.TrayContentRotate, Disabled: len(p.Pinned) < 2, Click: set(core.TrayContentRotate, "")},
+	}
+	if len(p.Pinned) > 0 {
+		items = append(items, mygo.Separator())
+	}
+	for _, full := range p.Pinned {
+		if _, ok := data.ParseSymbol(full); !ok {
+			continue
+		}
+		items = append(items, &mygo.MenuItem{
+			Label:   a.m.SymbolName(full),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: p.TrayContent == core.TrayContentSymbol && p.TraySymbol == full,
+			Click:   set(core.TrayContentSymbol, full),
+		})
+	}
+	return items
 }

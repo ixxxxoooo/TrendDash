@@ -8,47 +8,77 @@ import (
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 )
 
-// 菜单栏内容:默认固定标的、紧凑模式、代码标识、轮播、无固定标的。
+// 菜单栏内容:文字模式不带图标、指定标的、显示信息、名称标识、箭头、轮播、仅图标、无标的回落。
 func TestTrayInfo(t *testing.T) {
 	m := newTestModel(t)
+	name := func(full string) string { return m.SymbolName(full) }
 
-	// 默认:名称 + 价格 + 涨跌幅,且已有行情。
+	// 默认:指定标的 + 名称 + 箭头 + 价格 + 涨跌幅;文字模式不显示图标(Tint 恒为假)。
 	info := m.Tray(0)
-	if info.Empty || !info.HasQuote || info.Title == "" {
-		t.Fatalf("默认应有标题与行情: %+v", info)
+	first := m.Prefs.Get().Pinned[0]
+	if info.Title == "" || info.Tint {
+		t.Fatalf("默认应是文字模式: %+v", info)
 	}
-	if !strings.Contains(info.Title, "%") || !strings.Contains(info.Title, m.SymbolName(m.Prefs.Get().Pinned[0])) {
-		t.Errorf("标题应含名称与涨跌幅: %q", info.Title)
+	if !strings.Contains(info.Title, "%") || !strings.HasPrefix(info.Title, name(first)+" ") {
+		t.Errorf("标题应以名称开头并含涨跌幅: %q", info.Title)
+	}
+	if !strings.ContainsAny(info.Title, "▲▼–") {
+		t.Errorf("默认应带涨跌箭头: %q", info.Title)
 	}
 	if info.ToolTip == "" {
 		t.Error("悬停提示不应为空")
 	}
 
-	// 紧凑模式:不含名称。
-	m.UpdatePrefs(func(p *core.PrefsData) { p.MenuBarCompact = true })
-	compact := m.Tray(0).Title
-	if strings.Contains(compact, m.SymbolName(m.Prefs.Get().Pinned[0])) {
-		t.Errorf("紧凑模式不应含名称: %q", compact)
-	}
-
-	// 代码标识。
-	m.UpdatePrefs(func(p *core.PrefsData) { p.MenuBarCompact = false; p.MenuBarLabel = core.LabelCode })
+	// 名称标识:代码 / 不显示。
+	m.UpdatePrefs(func(p *core.PrefsData) { p.MenuBarLabel = core.LabelCode })
 	if got := m.Tray(0).Title; !strings.HasPrefix(got, "000001 ") {
 		t.Errorf("代码标识应以代码开头: %q", got)
 	}
+	m.UpdatePrefs(func(p *core.PrefsData) { p.MenuBarLabel = core.LabelNone })
+	if got := m.Tray(0).Title; strings.Contains(got, name(first)) || strings.Contains(got, "000001") {
+		t.Errorf("不显示标识时不应含名称或代码: %q", got)
+	}
 
-	// 多只:不轮播时全部显示;轮播时按序号只显示一只。
+	// 显示信息四选一。
+	q, _ := m.Store.Quote(data.Symbol{Market: data.MarketSH, Code: "000001"})
+	price := fmtPrice(q.Price, q.Decimals())
+	pct := fmtPercent(q.ChangePercent())
+	chg := fmtSigned(q.Change(), q.Decimals())
+	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayArrow = false })
+	for metric, want := range map[core.TrayMetric]string{
+		core.TrayMetricPricePct:  price + " " + pct,
+		core.TrayMetricPrice:     price,
+		core.TrayMetricPct:       pct,
+		core.TrayMetricChangePct: chg + " " + pct,
+	} {
+		m.UpdatePrefs(func(p *core.PrefsData) { p.TrayMetric = metric })
+		if got := m.Tray(0).Title; got != want {
+			t.Errorf("显示信息 %s: 期望 %q,实际 %q", metric, want, got)
+		}
+	}
+
+	// 箭头方向与行情涨跌一致。
+	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayArrow = true; p.TrayMetric = core.TrayMetricPct })
+	arrow := map[data.Trend]string{data.TrendUp: "▲", data.TrendDown: "▼", data.TrendFlat: "–"}[q.Trend()]
+	if got := m.Tray(0).Title; got != arrow+" "+pct {
+		t.Errorf("箭头应为 %s: %q", arrow, got)
+	}
+
+	// 指定标的:显示指定的那一只;指定值失效时回落到第一只。
 	m.UpdatePrefs(func(p *core.PrefsData) {
+		p.TrayMetric = core.TrayMetricPricePct
 		p.MenuBarLabel = core.LabelName
 		p.Pinned = []string{"sh000001", "sz399001"}
+		p.TraySymbol = "sz399001"
 	})
-	both := m.Tray(0).Title
-	if !strings.Contains(both, "上证指数") || !strings.Contains(both, "深证成指") {
-		t.Errorf("多只应同时显示: %q", both)
+	if got := m.Tray(0).Title; !strings.HasPrefix(got, "深证成指 ") || strings.Contains(got, "上证指数") {
+		t.Errorf("应只显示指定的深证成指: %q", got)
 	}
-	m.UpdatePrefs(func(p *core.PrefsData) { p.MenuBarRotate = true })
+
+	// 轮播:每次只显示一只,按序号取模。
+	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayContent = core.TrayContentRotate })
 	if !RotateEnabled(m.Prefs.Get()) {
-		t.Fatal("两只且开启轮播应启用轮播")
+		t.Fatal("两只且为轮播应启用轮播")
 	}
 	if a, b := m.Tray(0).Title, m.Tray(1).Title; a == b || strings.Contains(a, "深证成指") || strings.Contains(b, "上证指数") {
 		t.Errorf("轮播应每次只显示一只: %q / %q", a, b)
@@ -57,16 +87,34 @@ func TestTrayInfo(t *testing.T) {
 		t.Error("轮播序号应按固定数量取模")
 	}
 
-	// 趋势:由第一只可见标的决定。
-	q, _ := m.Store.Quote(data.Symbol{Market: data.MarketSH, Code: "000001"})
-	if got := m.Tray(0).Trend; got != q.Trend() {
-		t.Errorf("图标趋势应跟随第一只: %v != %v", got, q.Trend())
+	// 仅图标:标题为空;默认不着色,开启后按指定标的涨跌着色。
+	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayContent = core.TrayContentIcon; p.TraySymbol = "sh000001" })
+	if got := m.Tray(0); got.Title != "" || got.Tint {
+		t.Errorf("仅图标应无标题且默认不着色: %+v", got)
+	}
+	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayIconTint = true })
+	if got := m.Tray(0); got.Title != "" || !got.Tint || !got.HasQuote || got.Trend != q.Trend() {
+		t.Errorf("着色应跟随指定标的: %+v", got)
 	}
 
-	// 无固定标的:空标题 + 默认图标。
-	m.UpdatePrefs(func(p *core.PrefsData) { p.Pinned = nil })
-	if e := m.Tray(0); !e.Empty || e.Title != "" {
-		t.Errorf("无固定标的应为 Empty: %+v", e)
+	// 无固定标的:回落到仅图标(状态项永不空白),悬停提示为空。
+	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayContent = core.TrayContentSymbol; p.TrayIconTint = false; p.Pinned = nil })
+	if e := m.Tray(0); e.Title != "" || e.Tint {
+		t.Errorf("无固定标的应回落为仅图标: %+v", e)
+	}
+}
+
+// 固定标的时,「指定标的」模式下新固定的那一只成为显示对象;取消固定会回落。
+func TestPinSelectsTraySymbol(t *testing.T) {
+	m := newTestModel(t)
+	m.UpdatePrefs(func(p *core.PrefsData) { p.Pinned = []string{"sh000001"}; p.TraySymbol = "sh000001" })
+	m.TogglePinned("sz399001")
+	if got := m.Prefs.Get().TraySymbol; got != "sz399001" {
+		t.Fatalf("新固定的标的应成为显示对象: %q", got)
+	}
+	m.TogglePinned("sz399001")
+	if got := m.Prefs.Get().TraySymbol; got != "sh000001" {
+		t.Fatalf("取消固定后应回落到第一只: %q", got)
 	}
 }
 

@@ -58,3 +58,20 @@ func icon(name string) *ui.SVG {
 	iconCache[name] = v
 	return v
 }
+
+var (
+	glyphOnce sync.Once
+	glyphSVG  *ui.SVG
+)
+
+// glyphIcon 菜单栏品牌图标(与 brand 包同一组 18pt 网格坐标,预览用;
+// 简化了端点的隔离环)。
+func glyphIcon() *ui.SVG {
+	glyphOnce.Do(func() {
+		glyphSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">` +
+			`<polyline points="2.6,11.4 6.2,8 8.8,10 12.2,5.8" stroke-width="1.7"/>` +
+			`<circle cx="14.8" cy="4" r="2" fill="#000" stroke="none"/>` +
+			`<path d="M3.2 15H4.4M7 15H8.2M10.8 15H12M14.6 15H15.8" stroke-width="1.2"/></svg>`))
+	})
+	return glyphSVG
+}

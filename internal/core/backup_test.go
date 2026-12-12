@@ -160,7 +160,7 @@ func Test导入合并与替换(t *testing.T) {
 func TestApplyBackup偏好(t *testing.T) {
 	wl, _ := NewWatchlist("")
 	p, _ := NewPrefs("")
-	p.Update(func(d *PrefsData) { d.RefreshInterval = 5; d.MenuBarCompact = true })
+	p.Update(func(d *PrefsData) { d.RefreshInterval = 5; d.MenuBarLabel = LabelCode })
 	s := BackupSettings{RefreshInterval: ptrInt(10), RedUp: ptrBool(false), FloatingStyle: ptrString("card"), FloatingOpacity: ptrFloat(9)}
 	file := BackupFile{
 		Format: backupFormatID, SchemaVersion: 1, AppVersion: "1",
@@ -173,7 +173,7 @@ func TestApplyBackup偏好(t *testing.T) {
 	if !sum.SettingsApplied || p.Get().RefreshInterval != 10 || p.Get().RedUp {
 		t.Fatal("settings not applied")
 	}
-	if p.Get().MenuBarCompact != true {
+	if p.Get().MenuBarLabel != LabelCode {
 		t.Fatal("未覆盖字段应保持")
 	}
 }
