@@ -18,12 +18,14 @@ const (
 	closeMinute         = 15*60 + 5
 )
 
-var builtinHolidays = map[string]bool{
-	"2026-01-01": true,
-	"2026-01-02": true,
-	"2026-10-01": true,
-	"2026-10-02": true,
-}
+// builtinHolidays 内置休市日集合,由 session.go 的 holidayNames(含名称)派生。
+var builtinHolidays = func() map[string]bool {
+	m := make(map[string]bool, len(holidayNames))
+	for day := range holidayNames {
+		m[day] = true
+	}
+	return m
+}()
 
 // NewTradingClock 返回带内置休市日表的时钟。
 func NewTradingClock() TradingClock {

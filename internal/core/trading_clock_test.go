@@ -57,7 +57,7 @@ func TestTradingClock下次开盘(t *testing.T) {
 	if got := c.NextOpen(cn(2026, 10, 16, 0, 44, 0)); !got.Equal(wantSame) {
 		t.Fatalf("周五盘前 next=%v want %v", got, wantSame)
 	}
-	wantAfterHoliday := cn(2026, 10, 5, 9, 15, 0)
+	wantAfterHoliday := cn(2026, 10, 8, 9, 15, 0) // 国庆 10-01~10-07 全部休市
 	if got := c.NextOpen(cn(2026, 9, 30, 16, 0, 0)); !got.Equal(wantAfterHoliday) {
 		t.Fatalf("节后 next=%v want %v", got, wantAfterHoliday)
 	}

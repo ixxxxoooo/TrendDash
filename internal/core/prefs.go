@@ -48,6 +48,31 @@ type PrefsData struct {
 	// LastSymbol 主窗口上次选中的标的、PopoverGroupID 菜单栏弹窗上次停留的分组:下次打开原样恢复。
 	LastSymbol     string `json:"lastSymbol,omitempty"`
 	PopoverGroupID string `json:"popoverGroupID,omitempty"`
+
+	// ---- 主窗口分类栏(schema 3)----
+	// CatStyle 展开时样式;CatCollapsedStyle 收起后样式;CatCollapsed 当前是否收起。
+	CatStyle          CatStyle `json:"catStyle"`
+	CatCollapsedStyle CatStyle `json:"catCollapsedStyle"`
+	CatCollapsed      bool     `json:"catCollapsed"`
+	// CatSummary 分类汇总信息;SmartCats 是否显示智能分类。
+	CatSummary CatSummary `json:"catSummary"`
+	SmartCats  bool       `json:"smartCats"`
+	// MainCategory 主窗口上次停留的分类(all / 分组 ID / smart:xxx);SortBy 列表排序。
+	MainCategory string   `json:"mainCategory,omitempty"`
+	SortBy       SortMode `json:"sortBy"`
+	// Recent 最近查看的标的(新的在前,最多 RecentMax 个),用于智能分类「最近查看」。
+	Recent []string `json:"recentSymbols,omitempty"`
+
+	// ---- 图表 / 交易时段 / 提醒(schema 3)----
+	// KInd K 线副图指标;KAdj 复权方式。
+	KInd KIndicator `json:"kIndicator"`
+	KAdj KAdjust    `json:"kAdjust"`
+	// SessionMark 是否显示交易时段标记。
+	SessionMark bool `json:"sessionMark"`
+	// AlertsOn 价格提醒总开关;AlertQuietClosed 休市不提醒;AlertSound 通知提示音。
+	AlertsOn         bool `json:"alertsOn"`
+	AlertQuietClosed bool `json:"alertQuietClosed"`
+	AlertSound       bool `json:"alertSound"`
 }
 
 // Prefs 偏好存储,并发安全。
@@ -61,10 +86,11 @@ type Prefs struct {
 // prefsSchema 当前偏好格式版本。
 //
 //	2:菜单栏文字改为按涨跌着色的位图,默认只显示「价格 涨跌幅」(不带名称、不带箭头)。
-const prefsSchema = 2
+//	3:主窗口分类栏、图表指标、交易时段与提醒相关偏好(缺省值见 applySchema3Defaults)。
+const prefsSchema = 3
 
 func defaultPrefsData() PrefsData {
-	return PrefsData{
+	d := PrefsData{
 		Schema:           prefsSchema,
 		RefreshInterval:  3,
 		RedUp:            true,
@@ -79,6 +105,18 @@ func defaultPrefsData() PrefsData {
 		FloatingFade:     true,
 		AutoCheckUpdates: true,
 	}
+	applySchema3Defaults(&d)
+	return d
+}
+
+// applySchema3Defaults 写入 schema 3 新增偏好的默认值(新装与旧版升级共用)。
+func applySchema3Defaults(d *PrefsData) {
+	d.CatStyle, d.CatCollapsedStyle, d.CatCollapsed = CatFull, CatRail, false
+	d.CatSummary, d.SmartCats = CatSummaryFull, true
+	d.SortBy = SortCustom
+	d.KInd, d.KAdj = KIndVolume, KAdjNone
+	d.SessionMark = true
+	d.AlertsOn, d.AlertQuietClosed, d.AlertSound = true, true, true
 }
 
 func normalizePrefs(d *PrefsData) {
@@ -92,11 +130,16 @@ func normalizePrefs(d *PrefsData) {
 	}
 	// 一次性迁移到 schema 2:新的菜单栏文字风格是「价格 涨跌幅」按涨跌着色,
 	// 名称与箭头默认都不显示(设置里仍可再打开)。
-	if d.Schema < prefsSchema {
-		d.Schema = prefsSchema
+	if d.Schema < 2 {
 		d.MenuBarLabel = LabelNone
 		d.TrayArrow = false
 	}
+	// schema 3:新增的开关类偏好以「旧文件里没有」为信号写入默认值(零值 false 对它们不合适)。
+	if d.Schema < 3 {
+		applySchema3Defaults(d)
+	}
+	d.Schema = prefsSchema
+	normalizeCategoryPrefs(d)
 	if d.MenuBarCompact {
 		d.MenuBarLabel = LabelNone
 	}
