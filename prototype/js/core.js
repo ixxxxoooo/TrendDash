@@ -136,6 +136,7 @@
     sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,
     pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false, open: null }, addGroupId: 'g1', addQuery: '',
     update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
+    mainLayout: 'tri', mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {},
   });
   const KEY = 'td-proto-v4';
   let saved = {};
@@ -143,7 +144,7 @@
   TD.state = Object.assign(defaults(), saved.persist || {});
   TD.state.prefs = Object.assign(defaults().prefs, (saved.persist || {}).prefs || {});
   TD.save = () => {
-    const s = TD.state; const persist = { theme: s.theme, redUp: s.redUp, stealth: s.stealth, live: s.live, prefs: s.prefs, groups: s.groups };
+    const s = TD.state; const persist = { theme: s.theme, redUp: s.redUp, stealth: s.stealth, live: s.live, prefs: s.prefs, groups: s.groups, mainLayout: s.mainLayout, mainGroup: s.mainGroup, sortBy: s.sortBy, votes: s.votes };
     try { localStorage.setItem(KEY, JSON.stringify({ persist })); } catch (e) { /* 忽略 */ }
   };
   TD.reset = () => { try { localStorage.removeItem(KEY); } catch (e) { /* 忽略 */ } location.reload(); };

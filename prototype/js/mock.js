@@ -229,6 +229,86 @@
       <div class="mw-scroll" id="mwScroll">${st.settings ? TD.settingsHtml() : TD.detailHtml()}</div></section>${TD.modalHtml('main')}</div>`;
   };
 
+  /* ---------- 主窗口:多套「分类 → 标的」布局方案 ---------- */
+  // classic=现状(单栏按分组堆叠) · tri=三栏 · rail=窄分类轨道 · tabs=顶部分类条
+  TD.mainLayouts = [['tri', 'A 三栏'], ['rail', 'B 窄轨道'], ['tabs', 'C 分类条'], ['classic', '现状']];
+  TD.sortModes = [['custom', '自定义顺序'], ['pct_desc', '涨幅 高→低'], ['pct_asc', '涨幅 低→高'], ['name', '名称'], ['code', '代码']];
+  const pctOf = (id) => (TD.q[id].price / TD.q[id].prev - 1) * 100;
+  const sortIds = (ids) => {
+    const m = ST().sortBy || 'custom'; if (m === 'custom') return ids; const a = [...ids];
+    if (m === 'pct_desc') a.sort((x, y) => pctOf(y) - pctOf(x)); else if (m === 'pct_asc') a.sort((x, y) => pctOf(x) - pctOf(y));
+    else if (m === 'name') a.sort((x, y) => SY(x).name.localeCompare(SY(y).name, 'zh-Hans-CN')); else a.sort((x, y) => SY(x).code.localeCompare(SY(y).code));
+    return a;
+  };
+  const curCat = () => { const st = ST(); return st.mainGroup && st.groups.some((g) => g.id === st.mainGroup) ? st.mainGroup : 'all'; };
+  TD.curCat = curCat;
+  const rowHtml = (id) => {
+    const st = ST(); const s = SY(id); const sel = !st.settings && st.sel === id; const key = st.filter.trim(); const canDrag = !key && (st.sortBy || 'custom') === 'custom';
+    const pin = st.prefs.pinned.includes(id) ? `<span style="color:var(--t2);opacity:.8">${I('pin', 9)}</span>` : '';
+    return `<div class="srow ${sel ? 'sel' : ''}" draggable="${canDrag}" data-drag="${id}" data-act="selectItem" data-arg="${id}" data-ctx="item:${id}"><div class="l"><div class="nm">${s.name}${pin}</div><div class="cd num">${s.code}</div></div><div class="r">${TD.qtext(id, 'price')}<small>${TD.qtext(id, 'pct')}</small></div></div>`;
+  };
+  // 当前分类下的标的列表(「全部」按分组分段显示)
+  const listBody = () => {
+    const st = ST(); const key = st.filter.trim(); const gid = curCat();
+    const f = (ids) => sortIds(ids.filter((id) => !key || TD.match(key, SY(id))));
+    if (gid === 'all') {
+      const out = st.groups.map((g) => { const it = f(g.items); return it.length ? `<div class="gh" data-ctx="group:${g.id}"><span>${g.name}</span><span>${g.items.length}</span></div>${it.map(rowHtml).join('')}` : ''; }).join('');
+      return out || `<div class="pop-empty">没有匹配「${TD.esc(key)}」的自选</div>`;
+    }
+    const g = st.groups.find((x) => x.id === gid); const it = f(g.items);
+    if (it.length) return it.map(rowHtml).join('');
+    if (key) { const other = TD.allItems().filter((id) => TD.match(key, SY(id))).length; return `<div class="pop-empty">「${g.name}」里没有匹配「${TD.esc(key)}」的标的${other ? `<br><button class="btn sm" style="margin-top:10px" data-act="pickCat" data-arg="all">在「全部」中查看 ${other} 个结果</button>` : ''}</div>`; }
+    return `<div class="pop-empty">这个分类还是空的<br><button class="btn sm primary" style="margin-top:10px" data-act="toggleAdd">${I('plus', 12)} 添加标的</button></div>`;
+  };
+  const catName = () => { const g = ST().groups.find((x) => x.id === curCat()); return g ? g.name : '全部'; };
+  const catCount = () => { const g = ST().groups.find((x) => x.id === curCat()); return g ? g.items.length : TD.allItems().length; };
+  const sortLabel = () => (TD.sortModes.find(([v]) => v === (ST().sortBy || 'custom')) || [])[1];
+  const sortMenu = () => `<div class="pop sortpop"><div class="pop-h">排序方式</div>${TD.sortModes.map(([v, t]) => `<div class="mi ${(ST().sortBy || 'custom') === v ? 'on' : ''}" data-act="setSort" data-arg="${v}"><span class="ck">${(ST().sortBy || 'custom') === v ? I('check', 12) : ''}</span>${t}</div>`).join('')}<div class="pop-f">非「自定义顺序」时,拖拽排序暂不可用</div></div>`;
+  // 中间的「标的列表」栏(三栏 / 轨道 / 分类条 共用)
+  const listCol = (withChips) => {
+    const st = ST(); const key = st.filter.trim(); const sorted = (st.sortBy || 'custom') !== 'custom';
+    const chips = withChips ? `<div class="chipbar">${[['all', '全部', TD.allItems().length], ...st.groups.map((g) => [g.id, g.name, g.items.length])].map(([id, n, c]) => `<button class="chip ${curCat() === id ? 'on' : ''}" data-act="pickCat" data-arg="${id}" ${id !== 'all' ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''}>${n}<i>${c}</i></button>`).join('')}</div>` : '';
+    return `<section class="mw-lcol">
+      ${withChips ? '' : `<div class="lhead"><div class="lt"><b>${catName()}</b><span class="muted">${catCount()} 个标的</span></div><div class="lacts"><button class="ibtn tip ${sorted ? 'on' : ''}" data-tip="排序:${sortLabel()}" data-act="toggle" data-k="sortOpen">${I('grip')}</button><button class="ibtn tip ${st.addOpen ? 'on' : ''}" data-tip="添加到「${catName()}」" data-act="toggleAdd">${I('plus')}</button></div></div>`}
+      ${chips}
+      <div class="search"><label class="field">${I('search')}<input data-bind="filter" placeholder="${withChips ? '过滤:名称 / 代码 / 拼音' : `在「${catName()}」中过滤`}" value="${TD.esc(st.filter)}">${key ? `<span class="clr" data-act="set" data-k="filter" data-v="">${I('x')}</span>` : ''}${withChips ? `<span class="clr tip ${sorted ? 'sorton' : ''}" data-tip="排序:${sortLabel()}" data-act="toggle" data-k="sortOpen" style="display:grid">${I('grip', 13)}</span>` : ''}</label></div>
+      <div class="mw-list">${listBody()}</div>
+      ${st.sortOpen ? sortMenu() : ''}
+    </section>`;
+  };
+  const catRows = () => {
+    const st = ST(); const cur = curCat();
+    const row = (id, name, n, icon) => `<div class="catrow ${cur === id ? 'sel' : ''}" data-act="pickCat" data-arg="${id}" ${id !== 'all' ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''}><span class="ci">${I(icon, 15)}</span><span class="cn">${name}</span><span class="cc">${n}</span></div>`;
+    return `${row('all', '全部', TD.allItems().length, 'grid')}<div class="catsep"></div>${st.groups.map((g) => row(g.id, g.name, g.items.length, 'folder')).join('')}<div class="catrow add" data-act="openGroups"><span class="ci">${I('plus', 15)}</span><span class="cn">新建分类…</span></div>`;
+  };
+  const railRows = () => {
+    const st = ST(); const cur = curCat();
+    const row = (id, name, n, short) => `<div class="railitem ${cur === id ? 'sel' : ''}" data-act="pickCat" data-arg="${id}" ${id !== 'all' ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''} title="${name} · ${n}"><span class="rb">${short}<i>${n}</i></span><small>${name}</small></div>`;
+    return row('all', '全部', TD.allItems().length, I('grid', 18)) + st.groups.map((g) => row(g.id, g.name, g.items.length, TD.esc(/^[\x00-\x7f]+$/.test(g.name) ? g.name.slice(0, 3) : [...g.name].slice(0, 2).join('')))).join('') + `<div class="railitem" data-act="openGroups" title="新建分类"><span class="rb add">${I('plus', 16)}</span><small>新建</small></div>`;
+  };
+  TD.actions.pickCat = (el) => { ST().mainGroup = el.dataset.arg; ST().filter = ''; ST().sortOpen = false; ST().settings = false; TD.save(); TD.render(); };
+  TD.actions.setSort = (el) => { ST().sortBy = el.dataset.arg; ST().sortOpen = false; TD.save(); TD.render(); };
+
+  const addPop = (left) => { const st = ST(); return st.addOpen ? `<div class="pop" style="left:${left}px;top:50px;width:340px"><div class="row" style="padding:10px"><span class="muted" style="font-size:12px">加入分类</span><select data-bind="addGroupId" style="border-radius:6px;border:.5px solid var(--sep);background:var(--win);padding:2px 6px;width:130px">${st.groups.map((g) => `<option value="${g.id}" ${g.id === st.addGroupId ? 'selected' : ''}>${g.name}</option>`).join('')}</select></div>
+      <div style="padding:0 10px 8px"><label class="field">${I('search')}<input data-bind="addQuery" placeholder="搜索 代码 / 名称 / 拼音" value="${TD.esc(st.addQuery)}" autofocus></label></div><div style="border-top:.5px solid var(--sep);height:300px;overflow:auto">${st.addQuery.trim() ? TD.searchHtml(st.addQuery, st.addGroupId) : '<div style="padding:14px;font-size:12px;color:var(--t2)">输入拼音首字母、中文名称或 6 位代码,自动识别沪 / 深 / 北交所。</div>'}</div></div>` : ''; };
+  const sideFoot = () => { const st = ST(); const upd = st.update.s === 'available'; return `<div class="sidefoot"><button class="ibtn tip ${st.settings ? 'on' : ''}" data-tip="${upd ? '偏好设置 (⌘,) · 有新版本可更新' : '偏好设置 (⌘,)'}" data-act="toggleSettings" style="${st.settings ? 'color:var(--accent)' : ''}">${I('sliders')}${upd ? '<i class="reddot"></i>' : ''}</button><span>${TD.allItems().length} 个标的 · ${st.groups.length} 个分类</span></div>`; };
+  const detailPane = (hiddenSide) => { const st = ST(); return `<section class="mw-main"><div class="mw-top">${hiddenSide ? '<div class="tl" style="margin-right:6px"><i></i><i></i><i></i></div>' : ''}<button class="ibtn tip" data-tip="显示 / 隐藏分类与列表" data-act="toggle" data-k="sideHidden">${I('sidebar')}</button><span>${st.settings ? '偏好设置' : 'TrendDash'}</span></div>
+      <div class="mw-scroll" id="mwScroll">${st.settings ? TD.settingsHtml() : TD.detailHtml()}</div></section>`; };
+  const tools = () => { const st = ST(); return `<div class="tools"><button class="ibtn tip ${st.addOpen ? 'on' : ''}" data-tip="搜索并添加自选" data-act="toggleAdd">${I('plus')}</button><button class="ibtn tip" data-tip="管理分类" data-act="openGroups">${I('foldergear')}</button></div>`; };
+
+  const mainClassic0 = TD.mainWindow;
+  TD.mainWindow = (o = {}) => {
+    const st = ST(); const lay = st.mainLayout || 'tri'; if (lay === 'classic') return mainClassic0(o);
+    const hidden = !!st.sideHidden; const h = o.height ? `height:${o.height}px;` : '';
+    let side = '';
+    if (!hidden) {
+      if (lay === 'tri') side = `<aside class="mw-cat"><div class="tlbar"><div class="tl"><i></i><i></i><i></i></div>${tools()}</div><div class="catlist">${catRows()}</div>${sideFoot()}</aside>${listCol(false)}`;
+      else if (lay === 'rail') side = `<aside class="mw-rail"><div class="tlbar"><div class="tl"><i></i><i></i><i></i></div></div><div class="raillist">${railRows()}</div><div class="railfoot"><button class="ibtn tip ${st.settings ? 'on' : ''}" data-tip="偏好设置 (⌘,)" data-act="toggleSettings" style="${st.settings ? 'color:var(--accent)' : ''}">${I('sliders')}</button></div></aside>${listCol(false)}`;
+      else side = `<aside class="mw-side tabs"><div class="tlbar"><div class="tl"><i></i><i></i><i></i></div>${tools()}</div>${listCol(true)}${sideFoot()}</aside>`;
+    }
+    return `<div class="mainwin lay-${lay}" style="${h}">${side}${detailPane(hidden)}${addPop(lay === 'rail' ? 80 : 62)}${TD.modalHtml('main')}</div>`;
+  };
+
   /* ---------- 右键菜单定义 ---------- */
   TD.ctxMenus.item = (id) => {
     const st = ST(), p = st.prefs; const g = TD.groupOf(id); const idx = g ? g.items.indexOf(id) : -1;
@@ -291,8 +371,13 @@
 
   // 拖拽排序(自选侧栏):支持组内与跨组
   document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-drag]'); if (r) { e.dataTransfer.setData('text/plain', r.dataset.drag); e.dataTransfer.effectAllowed = 'move'; } });
-  document.addEventListener('dragover', (e) => { const r = e.target.closest && e.target.closest('[data-drag]'); if (r) { e.preventDefault(); TD.$$('.dragover').forEach((x) => x.classList.remove('dragover')); r.classList.add('dragover'); } });
+  document.addEventListener('dragover', (e) => { const r = e.target.closest && e.target.closest('[data-drag],[data-dropcat]'); if (r) { e.preventDefault(); TD.$$('.dragover').forEach((x) => x.classList.remove('dragover')); r.classList.add('dragover'); } });
   document.addEventListener('drop', (e) => {
+    const cat = e.target.closest && e.target.closest('[data-dropcat]');
+    if (cat) { // 拖到分类上 = 移动到该分类末尾
+      e.preventDefault(); const src = e.dataTransfer.getData('text/plain'); const gs = TD.groupOf(src); const gd = ST().groups.find((g) => g.id === cat.dataset.dropcat); if (!gs || !gd || gs === gd) { R(); return; }
+      gs.items = gs.items.filter((x) => x !== src); gd.items.push(src); TD.save(); TD.toast(`已移动到「${gd.name}」`); R(); return;
+    }
     const r = e.target.closest && e.target.closest('[data-drag]'); if (!r) return; e.preventDefault(); const src = e.dataTransfer.getData('text/plain'); const dst = r.dataset.drag; if (src === dst) return;
     const gs = TD.groupOf(src); gs.items = gs.items.filter((x) => x !== src); const gd = TD.groupOf(dst); gd.items.splice(gd.items.indexOf(dst), 0, src); TD.save(); TD.toast('已调整顺序'); R();
   });

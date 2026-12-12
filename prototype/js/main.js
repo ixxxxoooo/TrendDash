@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const TD = window.TD; const ST = () => TD.state;
-  const GROUPS = ['总览', '设计规范', '原型页面', '交互规格', 'MyGO 开发'];
+  const GROUPS = ['总览', '待确认', '设计规范', '原型页面', '交互规格', 'MyGO 开发'];
 
   /* ---------- 顶栏:外观 / 涨跌配色 / 摸鱼 / 行情模拟 ---------- */
   function topHtml() {
