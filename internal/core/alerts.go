@@ -149,6 +149,29 @@ func (s *AlertStore) HasActive(full string) bool {
 	return false
 }
 
+// AnyActive 是否存在已开启的规则(决定后台是否需要持续轮询行情)。
+func (s *AlertStore) AnyActive() bool {
+	for _, r := range s.Rules() {
+		if r.On {
+			return true
+		}
+	}
+	return false
+}
+
+// ActiveSymbols 有已开启规则的标的(完整代码,去重)。
+func (s *AlertStore) ActiveSymbols() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range s.Rules() {
+		if r.On && !seen[r.Symbol] {
+			seen[r.Symbol] = true
+			out = append(out, r.Symbol)
+		}
+	}
+	return out
+}
+
 // Add 新增规则;非法(价格 ≤ 0、数值非有限)返回 false。涨幅 / 跌幅阈值自动取正 / 负。
 func (s *AlertStore) Add(full string, kind AlertKind, value float64, repeat AlertRepeat) (AlertRule, bool) {
 	if math.IsNaN(value) || math.IsInf(value, 0) || full == "" {

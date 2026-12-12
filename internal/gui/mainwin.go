@@ -42,7 +42,6 @@ type mainState struct {
 	dropHot    *ui.Signal[string] // 拖拽悬停的条目 / 分组 ID
 	newGroup   *ui.Signal[string]
 	entries    *ui.Memo[[]listEntry] // 当前列表的行(分组标题 + 标的)
-	alertFor   *ui.Signal[string]    // 正在编辑价格提醒的标的(空=未打开)
 }
 
 func (m *Model) newMainState() *mainState {
@@ -67,7 +66,6 @@ func (m *Model) newMainState() *mainState {
 	st.entries = ui.NewMemoFunc(func() []listEntry {
 		return m.listEntries(st.curCat.Get(), strings.TrimSpace(st.filter.Get()))
 	}, entriesEqual)
-	st.alertFor = ui.NewSignal("")
 	return st
 }
 
@@ -421,7 +419,7 @@ func (m *Model) sideItemMenu(menu *ui.Menu, c *ui.Context, st *mainState, itemID
 			c.Toast("已移出悬浮窗")
 		}
 	})
-	menu.Item("价格提醒…").OnClick(func() { m.pickSymbol(full); st.alertFor.Set(full) })
+	menu.Item("价格提醒…").OnClick(func() { m.pickSymbol(full); m.AlertFor.Set(full) })
 	menu.Item("在主面板中查看").OnClick(func() { m.pickSymbol(full) })
 	menu.Separator()
 	manual := m.PrefsSig.Peek().SortBy == core.SortCustom && !core.IsSmartCategory(st.curCat.Peek())
@@ -522,6 +520,7 @@ func (m *Model) addPopover(c *ui.Context, st *mainState) {
 // mainDialogs 主窗口的模态层:管理分组、重命名、删除分组确认。
 func (m *Model) mainDialogs(c *ui.Context, st *mainState) {
 	m.batchDialog(c, st)
+	m.alertDialog(c, st)
 	// 管理分组。
 	ui.Dialog(st.groupsOpen, func(panel ui.Element) {
 		panel.Label("管理分组")

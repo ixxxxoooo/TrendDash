@@ -73,6 +73,15 @@ type Hooks struct {
 	PickSavePath func(suggested string, done func(path string, ok bool))
 	// PickOpenPath 弹出系统「打开」面板选择备份文件;取消时回调 ok=false。
 	PickOpenPath func(done func(path string, ok bool))
+	// Notify 发出一条 macOS 系统通知(价格提醒只走系统通知,不在应用内弹窗);
+	// 系统拒绝或不可用时返回 error,界面据此提示去「系统设置 › 通知」开启。
+	Notify func(n Notice) error
+}
+
+// Notice 一条系统通知。ID 相同的通知会互相替换;点击通知时应用据 ID 定位到标的。
+type Notice struct {
+	ID, Title, Body string
+	Silent          bool
 }
 
 // Model 是界面层共用的应用状态:核心层对象 + 一组信号。
@@ -80,6 +89,7 @@ type Hooks struct {
 type Model struct {
 	Prefs    *core.Prefs
 	Watch    *core.Watchlist
+	Alerts   *core.AlertStore
 	Store    *core.QuoteStore
 	Sched    *core.Scheduler
 	Searcher *core.Searcher
@@ -109,6 +119,12 @@ type Model struct {
 	// SettingsJump 设置页待滚动到的分区 id(消费后清空)。
 	SettingsJump *ui.Signal[string]
 
+	// AlertsSig 价格提醒规则;NotifyErr 最近一次系统通知失败的原因(空=正常)。
+	AlertsSig *ui.Signal[[]core.AlertRule]
+	NotifyErr *ui.Signal[string]
+	// AlertFor 正在编辑价格提醒的标的(空=提醒弹窗未打开)。
+	AlertFor *ui.Signal[string]
+
 	// 软件更新状态。
 	Update *ui.Signal[UpdateState]
 	// Providers 各数据源健康状态(设置页打开时每秒刷新);BackupMsg 最近一次备份结果提示。
@@ -135,16 +151,20 @@ func NewModel(env Env) (*Model, error) {
 	if m.post == nil {
 		m.post = func(f func()) { f() }
 	}
-	var prefsPath, listPath string
+	var prefsPath, listPath, alertsPath string
 	if env.Dir != "" {
 		prefsPath = filepath.Join(env.Dir, "preferences.json")
 		listPath = filepath.Join(env.Dir, "watchlist.json")
+		alertsPath = filepath.Join(env.Dir, "alerts.json")
 	}
 	var err error
 	if m.Prefs, err = core.NewPrefs(prefsPath); err != nil {
 		return nil, err
 	}
 	if m.Watch, err = core.NewWatchlist(listPath); err != nil {
+		return nil, err
+	}
+	if m.Alerts, err = core.NewAlertStore(alertsPath); err != nil {
 		return nil, err
 	}
 	power := env.Power
@@ -162,6 +182,9 @@ func NewModel(env Env) (*Model, error) {
 	m.GroupsSig = ui.NewSignalFunc(m.Watch.Groups(), func(a, b []core.WatchGroup) bool { return reflect.DeepEqual(a, b) })
 	m.StatusSig = ui.NewSignalFunc(m.Store.Status(), func(a, b core.StoreStatus) bool { return a == b })
 	m.NowSig = ui.NewSignal(m.now().Truncate(time.Second))
+	m.AlertsSig = ui.NewSignalFunc(m.Alerts.Rules(), func(a, b []core.AlertRule) bool { return reflect.DeepEqual(a, b) })
+	m.NotifyErr = ui.NewSignal("")
+	m.AlertFor = ui.NewSignal("")
 	m.Sel = ui.NewSignal(m.Prefs.Get().LastSymbol) // 上次选中的标的;已不在自选里时由主窗口自动落到第一个
 	m.Settings = ui.NewSignal(false)
 	m.SettingsJump = ui.NewSignal("")
@@ -194,6 +217,7 @@ func (m *Model) Start() {
 	m.unsub = append(m.unsub,
 		m.Prefs.Subscribe(func() { m.post(m.syncPrefs) }),
 		m.Watch.Subscribe(func() { m.post(m.syncGroups) }),
+		m.Alerts.Subscribe(func() { m.post(func() { m.AlertsSig.Set(m.Alerts.Rules()); m.Sched.Reschedule() }) }),
 		m.Store.Subscribe(m.scheduleSync),
 	)
 	m.Sched.Start()
@@ -244,6 +268,7 @@ func (m *Model) syncQuotes() {
 		}
 	}
 	m.StatusSig.Set(m.Store.Status())
+	m.evalAlerts()
 }
 
 func (m *Model) readQuote(sym data.Symbol) QuoteVM {
@@ -311,7 +336,9 @@ func (m *Model) allSymbols() []data.Symbol {
 
 // hasConsumers 判断是否有界面在看行情:菜单栏有固定标的,或有可见窗口。
 func (m *Model) hasConsumers() bool {
-	return len(m.Prefs.Get().Pinned) > 0 || m.visible.Load() > 0
+	p := m.Prefs.Get()
+	// 有已开启的价格提醒时,即使没有窗口也要在后台轮询,否则提醒永远不会触发。
+	return len(p.Pinned) > 0 || m.visible.Load() > 0 || (p.AlertsOn && m.Alerts.AnyActive())
 }
 
 // WindowShown / WindowHidden 由各窗口在显示/隐藏时调用,维护「有人在看」计数。
@@ -391,6 +418,7 @@ func (m *Model) RemoveItem(itemID string) {
 	m.Watch.Remove(itemID)
 	if ok && !m.Watch.ContainsAnywhere(it.Symbol) {
 		m.Prefs.Forget(it.Symbol)
+		m.Alerts.RemoveSymbol(it.Symbol.Full())
 	}
 }
 
@@ -408,6 +436,7 @@ func (m *Model) DeleteGroup(id string) {
 	for _, sym := range syms {
 		if !m.Watch.ContainsAnywhere(sym) {
 			m.Prefs.Forget(sym)
+			m.Alerts.RemoveSymbol(sym.Full())
 		}
 	}
 }

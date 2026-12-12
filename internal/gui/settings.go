@@ -14,7 +14,7 @@ import (
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 )
 
-// 设置页:九个分区 + 顶部快速跳转。对应 prototype 的 TD.settingsHtml 与 SettingsView.swift。
+// 设置页:十二个分区 + 顶部快速跳转。对应 prototype 的 TD.settingsHtml 与 SettingsView.swift。
 
 // 项目地址等外链。
 const (
@@ -145,7 +145,7 @@ func (m *Model) settingsView(c *ui.Context) {
 		}
 	})
 
-	jumps := []segOpt{{"refresh", "刷新"}, {"look", "外观"}, {"menubar", "菜单栏"}, {"float", "悬浮窗"}, {"general", "通用"},
+	jumps := []segOpt{{"refresh", "刷新"}, {"look", "外观"}, {"menubar", "菜单栏"}, {"float", "悬浮窗"}, {"main", "主窗口"}, {"alert", "提醒"}, {"cal", "交易日历"}, {"general", "通用"},
 		{"src", "数据源"}, {"backup", "备份"}, {"update", "更新"}, {"about", "关于"}}
 
 	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(760), s.AlignSelf(s.Center), s.PaddingX(24), s.PaddingBottom(32)).Children(func() {
@@ -159,6 +159,9 @@ func (m *Model) settingsView(c *ui.Context) {
 		secs["look"] = m.secLook()
 		secs["menubar"] = m.secMenubar()
 		secs["float"] = m.secFloat(c)
+		secs["main"] = m.secMain()
+		secs["alert"] = m.secAlert()
+		secs["cal"] = m.secCalendar()
 		secs["general"] = m.secGeneral(c)
 		secs["src"] = m.secSource()
 		secs["backup"] = m.secBackup(c, importPlan, importOpen)

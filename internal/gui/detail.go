@@ -211,6 +211,7 @@ func (m *Model) detailHeader(c *ui.Context, sym data.Symbol, q *ui.Signal[QuoteV
 					c.Toast(fmt.Sprintf("已取消固定「%s」", m.SymbolName(full)))
 				}
 			})
+			iconBtn("bell", "价格提醒", func() bool { return m.hasActiveAlert(full) }, func() { m.AlertFor.Set(full) })
 			iconBtn("windows", "加入悬浮迷你窗", floating, func() {
 				if m.ToggleFloating(full) {
 					c.Toast("已加入悬浮窗")
@@ -237,6 +238,7 @@ func (m *Model) detailPriceRow(sym data.Symbol, q *ui.Signal[QuoteVM], flash fun
 		})
 		ui.Spacer()
 		ui.Column().Style(s.Align(s.End), s.Gap(3)).Children(func() {
+			m.sessionTag(!sym.IsFuture(), 11)
 			ui.Text(func() string { return m.quoteTimeText(q.Get()) }).Style(s.FontSize(11), s.TextColor(colT2), tnum)
 			ui.Show(func() bool { return q.Get().OK && q.Get().Q.Source != "" }, func() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.TextColor(colT3)).Children(func() {

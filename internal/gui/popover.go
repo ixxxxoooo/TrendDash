@@ -334,6 +334,7 @@ func (m *Model) popoverFooter() {
 	ui.Row().Style(s.Height(30), s.PaddingX(12), s.Align(s.Center), s.Gap(6), s.FontSize(10.5), s.TextColor(colT2), s.Width(s.Fill)).Children(func() {
 		statusDot(func() s.Color { return m.healthColor() })
 		ui.Text(func() string { return m.updatedText() }).Style(tnum, s.NoWrap(true))
+		m.footerSession()
 		ui.Text(func() string { return "· " + intervalText(m.StatusSig.Get().IntervalLabel) }).Style(s.NoWrap(true))
 		ui.Show(func() bool { return m.StatusSig.Get().ActiveSource != "" }, func() {
 			ui.Text(func() string { return "· " + m.StatusSig.Get().ActiveSource.DisplayName() }).Style(s.NoWrap(true))
@@ -418,4 +419,21 @@ func (m *Model) popoverListHeight() s.Length {
 		maxItems = max(maxItems, len(g.Items))
 	}
 	return s.Px(PopoverListHeight(maxItems, m.PrefsSig.Get().PopoverMinimal))
+}
+
+// footerSession Popover 底部的简短时段标记(只在非连续竞价时显示,避免日常交易时占位)。
+func (m *Model) footerSession() {
+	ui.Show(func() bool {
+		return m.PrefsSig.Get().SessionMark && !m.currentSession().Live()
+	}, func() {
+		ui.Text(func() string { return "· " + shortSession(m.currentSession().Label()) }).Style(s.NoWrap(true), s.TextColor(colWarn))
+	})
+}
+
+// shortSession 去掉「下次开盘…」后缀,保证底栏不会被挤出。
+func shortSession(label string) string {
+	if i := strings.Index(label, " · 下次"); i >= 0 {
+		return label[:i]
+	}
+	return label
 }

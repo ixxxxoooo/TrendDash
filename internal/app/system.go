@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"log"
+	"strings"
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
@@ -100,8 +102,37 @@ func (a *App) wireHooks() {
 		FloatDragMove:    a.floatDragMove,
 		PickSavePath:     a.pickSavePath,
 		PickOpenPath:     a.pickOpenPath,
+		Notify:           a.notify,
 	}
+	// 点击系统通知:打开主窗口并定位到提醒所属的标的。
+	mygo.App.OnNotificationClick(func(id string) {
+		a.onMain(func() { a.openFromNotification(id) })
+	})
 }
+
+// notify 发一条 macOS 系统通知。权限未授权时 Show 会返回 ErrNotificationsDenied,由界面提示用户去系统设置开启。
+func (a *App) notify(n gui.Notice) error {
+	if !mygo.NotificationsSupported() {
+		return errNotificationsUnsupported
+	}
+	return mygo.NewNotification(mygo.NotificationOptions{
+		ID: n.ID, Title: n.Title, Body: n.Body, Silent: n.Silent, Group: "price-alerts",
+	}).Show()
+}
+
+// openFromNotification 通知 ID 形如 alert:<规则ID>;找到规则所属标的后打开主窗口。
+func (a *App) openFromNotification(id string) {
+	ruleID := strings.TrimPrefix(id, "alert:")
+	for _, r := range a.m.Alerts.Rules() {
+		if r.ID == ruleID {
+			a.showMain(r.Symbol, false, "")
+			return
+		}
+	}
+	a.showMain("", false, "")
+}
+
+var errNotificationsUnsupported = errors.New("此系统不支持通知")
 
 // pickSavePath 弹出系统存储面板(在后台 goroutine 里阻塞等待,结果切回界面线程)。
 func (a *App) pickSavePath(suggested string, done func(path string, ok bool)) {

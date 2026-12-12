@@ -178,7 +178,7 @@ func (m *Model) itemByID(id string) (core.WatchItem, core.WatchGroup, int, bool)
 // matchOutside 过滤词在「全部」里的匹配数(当前分类无匹配时给出「在全部中查看」)。
 func (m *Model) matchOutside(key string) int {
 	n := 0
-	for _, it := range core.UniqueItems(m.GroupsSig.Get()) {
+	for _, it := range core.UniqueItems(m.GroupsSig.Peek()) {
 		if m.matchKey(key, it) {
 			n++
 		}
@@ -219,8 +219,5 @@ func shortCatName(name string) string {
 	}
 	return string(rs)
 }
-
-// hasActiveAlert 该标的是否有生效中的价格提醒(占位:提醒模块接入后替换)。
-func (m *Model) hasActiveAlert(full string) bool { return false }
 
 var _ = data.Symbol{}
