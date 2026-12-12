@@ -30,7 +30,7 @@
     pin: '<path d="M9 4h6l-1 5 3 3H7l3-3zM12 12v8"/>', window: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9.5h18"/>',
     windows: '<rect x="8" y="8" width="13" height="11" rx="2"/><path d="M5 15V7a2 2 0 0 1 2-2h8"/>',
     star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9-4.3-4.1 5.9-.8z"/>',
-    chevr: '<path d="m9 6 6 6-6 6"/>', chevd: '<path d="m6 9 6 6 6-6"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    chevr: '<path d="m9 6 6 6-6 6"/>', chevl: '<path d="m15 6-6 6 6 6"/>', chevd: '<path d="m6 9 6 6 6-6"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     antenna: '<circle cx="12" cy="12" r="1.5"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/>',
@@ -149,7 +149,7 @@
       catStyle: 'full', catCollapsedStyle: 'rail', catCollapsed: false, catSummary: 'full', smartCats: true,
       alertsOn: true, alertQuietClosed: true, alertSound: true, kInd: 'vol', kAdj: 'qfq', sessionMark: true, calendarAuto: true,
       homeView: 'board', lights: 'compact',
-      kAuction: true, tagShow: 2, tagOff: [], newsAlert: true, newsScope: 'important', newsKeywords: '降息,回购,立案', newsSrcs: ['cls', 'sina', 'ths', 'wscn'], newsQuiet: true, newsRefresh: 30, histAuto: true,
+      kAuction: true, tagShow: 2, tagOff: ['trend'], newsAlert: true, newsScope: 'important', newsKeywords: '降息,回购,立案', newsSrcs: ['cls', 'sina', 'ths', 'wscn'], newsQuiet: true, newsRefresh: 30, histAuto: true,
       boardMods: { sentiment: true, aidx: true, flow: true, rank: true, global: true, commodity: true },
       boardAIdx: ['sh000001', 'sz399001', 'sz399006', 'sh000688', 'sh000300', 'sh000905', 'sh000852', 'bj899050'],
       boardGlobal: ['hkHSI', 'hkHSTECH', 'gDJIA', 'gIXIC', 'gSPX', 'gN225', 'gKS11', 'gKQ11', 'gTWII', 'gDAX', 'gUKX', 'gCAC'],
@@ -158,7 +158,7 @@
     sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,
     pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false, open: null }, addGroupId: 'g1', addQuery: '',
     update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
-    mainLayout: 'tri', histMode: 'ok', histPct: 40, newsTab: 'all', newsSrc: 'all', newsFresh: 0, lhbTab: 'all', lhbSel: 0, view: 'board', boardTab: 'ind', flowTab: 'in', stockTab: 'in', globalTab: 'all', flowRange: 5, setQuery: '', setSec: 'sec-look', boardEdit: false, mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {}, styleOpen: false, catMenuOpen: false, recent: [], batch: { text: '', target: 'g1' },
+    mainLayout: 'tri', histMode: 'ok', histPct: 40, newsTab: 'all', newsSrc: 'all', newsFresh: 0, lhbTab: 'all', limitTab: 'up', lhbSel: 0, view: 'board', boardTab: 'ind', flowTab: 'in', stockTab: 'in', globalTab: 'all', flowRange: 5, setQuery: '', setSec: 'sec-look', boardEdit: false, mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {}, styleOpen: false, catMenuOpen: false, recent: [], batch: { text: '', target: 'g1' },
     alerts: [{ id: 'a1', sym: 'sh600519', kind: 'price_ge', value: 1600, repeat: 'once', on: true }, { id: 'a2', sym: 'sh000001', kind: 'pct_le', value: -2, repeat: 'daily', on: true }, { id: 'a3', sym: 'fuAU0', kind: 'price_le', value: 780, repeat: 'once', on: false }],
   });
   const KEY = 'td-proto-v5';

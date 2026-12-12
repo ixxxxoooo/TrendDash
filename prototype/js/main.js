@@ -52,6 +52,7 @@
 
   let first = true;
   TD._render = (keepScroll = true) => {
+    if (TD.navTrack) TD.navTrack();
     const page = TD.pages[ST().page] || TD.pages.overview;
     const snap = keepScroll && !first ? snapshot() : null;
     TD.applyBody();

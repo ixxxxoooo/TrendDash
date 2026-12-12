@@ -164,7 +164,9 @@
   const KV = (TD.klView = TD.klView || {});
   const kvOf = (id, period) => KV[id + period] || (KV[id + period] = { off: 0, count: 90 });
   const KMIN = 20, KMAX = 9000;
-  const kclamp = (v, n) => { v.count = Math.max(KMIN, Math.min(Math.min(KMAX, n), Math.round(v.count))); v.off = Math.max(0, Math.min(n - v.count, Math.round(v.off))); };
+  const kclamp = (v, n) => { v.count = Math.max(KMIN, Math.min(Math.min(KMAX, n), Math.round(v.count))); v.off = Math.max(0, Math.min(n - v.count, Math.round(v.off))); if (v.five && (v.count !== 40 || v.off !== 0)) v.five = false; };
+  // 「5日」:最近 5 个交易日的 30 分钟 K 线(每天 8 根,共 40 根),其实就是把 30 分 K 线缩放到最近 40 根
+  TD.actions.klFive = (el) => { const id = el.dataset.arg; KV[id + 'm30'] = { off: 0, count: 40, five: true }; TD.state.chartMode = 'k_m30'; TD.render(); };
   TD.klCtlHtml = (id, period) => {
     const v = kvOf(id, period); const KD = TD.klData(id, period); const n = KD.bars.length; kclamp(v, n);
     const first = dstr(KD.bars[0].t); const mode = TD.state.histMode || 'ok'; const isMin = KD.isMin;

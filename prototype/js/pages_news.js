@@ -83,9 +83,12 @@
      三、个股技术标签:全部由本机日 K 计算
      ====================================================== */
   const RULES = [
-    ['trend', '趋势(上升 / 下降 / 震荡)', '收盘价与 MA20 的位置 + MA20 的斜率'], ['ma', '均线多头 / 空头排列', 'MA5 > MA10 > MA20 且收盘价 > MA20(空头相反)'], ['macd', 'MACD 金叉 / 死叉', '最近 3 根内 DIF 上穿 / 下穿 DEA'],
-    ['kdj', 'KDJ 超买 / 超卖', 'K > 80 且 J > 100 为超买;K < 20 为超卖'], ['rsi', 'RSI 超买 / 超卖', 'RSI(14) > 70 / < 30'], ['boll', '触及布林上轨 / 下轨', '收盘价突破 BOLL(20,2) 上轨 / 跌破下轨'],
-    ['ma20', '站上 / 跌破 20 日线', '最近 3 根内收盘价上穿 / 下穿 MA20'], ['vol', '放量 / 缩量', '成交量 ÷ 前 5 日均量 > 1.8 / < 0.6'], ['high', '创新高 / 新低(60 日 / 250 日)', '收盘价创 60 日或 250 日新高 / 新低'], ['limit', '涨停 / 跌停', '涨跌幅达到涨跌停限制'], ['streak', '连阳 / 连阴', '连续 ≥ 4 根阳线 / 阴线'], ['lhb', '近 5 日龙虎榜', '近 5 个交易日有龙虎榜记录'],
+    ['vol', '放量 / 缩量', '成交量 ÷ 前 5 日均量 > 1.8 为放量、< 0.6 为缩量;颜色按当日涨跌'], ['macd', 'MACD 金叉 / 死叉', '最近 3 根内 DIF 上穿 / 下穿 DEA'],
+    ['kdj', 'KDJ 金叉 / 死叉 / 超买 / 超卖', '最近 3 根内 K 上穿 / 下穿 D;K > 80 且 J > 100 超买,K < 20 超卖'], ['macross', '均线金叉 / 死叉', '最近 3 根内 MA5 上穿 / 下穿 MA10'],
+    ['ma', '均线多头 / 空头排列', 'MA5 > MA10 > MA20 且收盘价 > MA20(空头相反)'], ['ma20', '站上 / 跌破 20 日线', '最近 3 根内收盘价上穿 / 下穿 MA20'],
+    ['high', '创新高 / 新低(60 日 / 250 日)', '收盘价创 60 日或 250 日新高 / 新低'], ['boll', '触及布林上轨 / 下轨', '收盘价突破 BOLL(20,2) 上轨 / 跌破下轨'], ['rsi', 'RSI 超买 / 超卖', 'RSI(14) > 70 / < 30'],
+    ['limit', '涨停 / 跌停', '涨跌幅达到涨跌停限制'], ['streak', '连阳 / 连阴', '连续 ≥ 4 根阳线 / 阴线'], ['lhb', '近 5 日龙虎榜', '近 5 个交易日有龙虎榜记录'],
+    ['trend', '趋势(上升 / 下降 / 震荡)', '收盘价与 MA20 的位置 + MA20 的斜率(只是位置描述,默认关闭)'],
   ];
   TD.TAG_RULES = RULES;
   const tagCache = {};
@@ -98,26 +101,37 @@
     add('trend', 'trend', trend === 'up' ? '上升趋势' : trend === 'down' ? '下降趋势' : '震荡', trend, `收盘价 ${last.toFixed(2)} ${last > m20 ? '高于' : '低于'} MA20(${m20.toFixed(2)}),且 MA20 近 5 日${m20 > m20p ? '向上' : '向下'}。`, '趋势标签只是对当前位置的描述;顺势的信号更可靠。');
     if (m5 > m10 && m10 > m20 && last > m20) add('ma', 'ma', '多头排列', 'up', `MA5(${m5.toFixed(2)}) > MA10(${m10.toFixed(2)}) > MA20(${m20.toFixed(2)}),且收盘价在 MA20 上方。`, '多头排列时回踩 MA10 / MA20 不破,常被当作趋势延续的买点。');
     else if (m5 < m10 && m10 < m20 && last < m20) add('ma', 'ma', '空头排列', 'down', `MA5(${m5.toFixed(2)}) < MA10(${m10.toFixed(2)}) < MA20(${m20.toFixed(2)}),且收盘价在 MA20 下方。`, '空头排列时反弹到 MA10 / MA20 附近容易受压。');
-    for (let k = 0; k < 3; k++) { const i = N - 1 - k; if (IND.DIF[i - 1] <= IND.DEA[i - 1] && IND.DIF[i] > IND.DEA[i]) { add('macd', 'macd', k ? `MACD 金叉(${k}日前)` : 'MACD 金叉', 'up', `DIF(${IND.DIF[i].toFixed(2)})在 ${k ? k + ' 个交易日前' : '今日'}上穿 DEA(${IND.DEA[i].toFixed(2)})。`, '零轴上方的金叉更有参考价值;横盘时容易是假信号。'); break; } if (IND.DIF[i - 1] >= IND.DEA[i - 1] && IND.DIF[i] < IND.DEA[i]) { add('macd', 'macd', k ? `MACD 死叉(${k}日前)` : 'MACD 死叉', 'down', `DIF(${IND.DIF[i].toFixed(2)})在 ${k ? k + ' 个交易日前' : '今日'}下穿 DEA(${IND.DEA[i].toFixed(2)})。`, '零轴下方的死叉说明空头动能更强;结合成交量确认。'); break; } }
-    const kd = IND.KDJ[N - 1]; if (kd[0] > 80 && kd[2] > 100) add('kdj', 'kdj', 'KDJ 超买', 'down', `K ${kd[0].toFixed(1)}、J ${kd[2].toFixed(1)} 处于超买区。`, '超买是风险提示而不是卖出信号,强势股可能钝化。'); else if (kd[0] < 20) add('kdj', 'kdj', 'KDJ 超卖', 'up', `K ${kd[0].toFixed(1)} 低于 20,处于超卖区。`, '超卖后需要看到止跌(如放量阳线)再考虑。');
-    const rs = IND.RSI[N - 1]; if (rs > 70) add('rsi', 'rsi', 'RSI 超买', 'down', `RSI(14) = ${rs.toFixed(1)},高于 70。`, '连续在 70 上方运行属于强势特征。'); else if (rs < 30) add('rsi', 'rsi', 'RSI 超卖', 'up', `RSI(14) = ${rs.toFixed(1)},低于 30。`, '下跌趋势中 RSI 可以长期低于 30。');
+    for (let k = 0; k < 3; k++) { const i = N - 1 - k; if (IND.DIF[i - 1] <= IND.DEA[i - 1] && IND.DIF[i] > IND.DEA[i]) { add('macd', 'macd', k ? `MACD金叉(${k}日前)` : 'MACD金叉', 'up', `DIF(${IND.DIF[i].toFixed(2)})在 ${k ? k + ' 个交易日前' : '今日'}上穿 DEA(${IND.DEA[i].toFixed(2)})。`, '零轴上方的金叉更有参考价值;横盘时容易是假信号。'); break; } if (IND.DIF[i - 1] >= IND.DEA[i - 1] && IND.DIF[i] < IND.DEA[i]) { add('macd', 'macd', k ? `MACD死叉(${k}日前)` : 'MACD死叉', 'down', `DIF(${IND.DIF[i].toFixed(2)})在 ${k ? k + ' 个交易日前' : '今日'}下穿 DEA(${IND.DEA[i].toFixed(2)})。`, '零轴下方的死叉说明空头动能更强;结合成交量确认。'); break; } }
+    for (let k = 0; k < 3; k++) { const i = N - 1 - k; const a = IND.KDJ[i - 1], d = IND.KDJ[i]; if (!a || !d) break; if (a[0] <= a[1] && d[0] > d[1]) { add('kdj', 'kdjx', k ? `KDJ金叉(${k}日前)` : 'KDJ金叉', 'up', `K(${d[0].toFixed(1)})在 ${k ? k + ' 个交易日前' : '今日'}上穿 D(${d[1].toFixed(1)})。`, '低位(K < 30)的金叉更有参考价值;高位金叉容易钝化。'); break; } if (a[0] >= a[1] && d[0] < d[1]) { add('kdj', 'kdjx', k ? `KDJ死叉(${k}日前)` : 'KDJ死叉', 'down', `K(${d[0].toFixed(1)})在 ${k ? k + ' 个交易日前' : '今日'}下穿 D(${d[1].toFixed(1)})。`, '高位(K > 70)的死叉更值得警惕;低位死叉往往是下跌末段。'); break; } }
+    for (let k = 0; k < 3; k++) { const i = N - 1 - k; if (!(K.ma5[i - 1] > 0) || !(K.ma10[i - 1] > 0)) break; if (K.ma5[i - 1] <= K.ma10[i - 1] && K.ma5[i] > K.ma10[i]) { add('macross', 'macx', k ? `均线金叉(${k}日前)` : '均线金叉', 'up', `MA5(${K.ma5[i].toFixed(2)})在 ${k ? k + ' 个交易日前' : '今日'}上穿 MA10(${K.ma10[i].toFixed(2)})。`, '短期均线上穿中期均线,说明短线转强;震荡市里假信号多。'); break; } if (K.ma5[i - 1] >= K.ma10[i - 1] && K.ma5[i] < K.ma10[i]) { add('macross', 'macx', k ? `均线死叉(${k}日前)` : '均线死叉', 'down', `MA5(${K.ma5[i].toFixed(2)})在 ${k ? k + ' 个交易日前' : '今日'}下穿 MA10(${K.ma10[i].toFixed(2)})。`, '短线转弱的提示,要结合 MA20 位置判断。'); break; } }
+    const kd = IND.KDJ[N - 1]; if (kd[0] > 80 && kd[2] > 100) add('kdj', 'kdj', 'KDJ超买', 'down', `K ${kd[0].toFixed(1)}、J ${kd[2].toFixed(1)} 处于超买区。`, '超买是风险提示而不是卖出信号,强势股可能钝化。'); else if (kd[0] < 20) add('kdj', 'kdj', 'KDJ超卖', 'up', `K ${kd[0].toFixed(1)} 低于 20,处于超卖区。`, '超卖后需要看到止跌(如放量阳线)再考虑。');
+    const rs = IND.RSI[N - 1]; if (rs > 70) add('rsi', 'rsi', 'RSI超买', 'down', `RSI(14) = ${rs.toFixed(1)},高于 70。`, '连续在 70 上方运行属于强势特征。'); else if (rs < 30) add('rsi', 'rsi', 'RSI超卖', 'up', `RSI(14) = ${rs.toFixed(1)},低于 30。`, '下跌趋势中 RSI 可以长期低于 30。');
     const bo = IND.BOLL[N - 1]; if (bo && last > bo[0]) add('boll', 'boll', '突破布林上轨', 'up', `收盘价 ${last.toFixed(2)} 高于上轨 ${bo[0].toFixed(2)}。`, '突破上轨伴随放量属于强势;缩量突破容易回落。'); else if (bo && last < bo[2]) add('boll', 'boll', '跌破布林下轨', 'down', `收盘价 ${last.toFixed(2)} 低于下轨 ${bo[2].toFixed(2)}。`, '跌破下轨是极端偏弱,但也可能出现反弹。');
     for (let k = 0; k < 3; k++) { const i = N - 1 - k; if (c[i - 1] < K.ma20[i - 1] && c[i] > K.ma20[i]) { add('ma20', 'ma20', k ? `站上20日线(${k}日前)` : '站上20日线', 'up', `收盘价在 ${k ? k + ' 个交易日前' : '今日'}上穿 MA20(${K.ma20[i].toFixed(2)})。`, '站上后能连续 2–3 天不跌回,有效性更高。'); break; } if (c[i - 1] > K.ma20[i - 1] && c[i] < K.ma20[i]) { add('ma20', 'ma20', k ? `跌破20日线(${k}日前)` : '跌破20日线', 'down', `收盘价在 ${k ? k + ' 个交易日前' : '今日'}下穿 MA20(${K.ma20[i].toFixed(2)})。`, '跌破后反抽无力,趋势才算转弱。'); break; } }
-    const v5 = b.slice(N - 6, N - 1).reduce((a, x) => a + x.v, 0) / 5; const vr = b[N - 1].v / v5; if (vr > 1.8) add('vol', 'vol', '放量', 'up', `今日成交量是前 5 日均量的 ${vr.toFixed(2)} 倍。`, '放量上涨更健康;放量滞涨 / 下跌要小心。'); else if (vr < 0.6) add('vol', 'vol', '缩量', 'flat', `今日成交量仅为前 5 日均量的 ${vr.toFixed(2)} 倍。`, '缩量上涨说明追涨意愿不足;缩量回调往往是良性调整。');
+    const v5 = b.slice(N - 6, N - 1).reduce((a, x) => a + x.v, 0) / 5; const vr = b[N - 1].v / v5; const upDay = b[N - 1].c >= b[N - 1].o; if (vr > 1.8) add('vol', 'vol', upDay ? '放量上涨' : '放量下跌', upDay ? 'up' : 'down', `今日成交量是前 5 日均量的 ${vr.toFixed(2)} 倍。`, '放量上涨更健康;放量下跌 / 放量滞涨要小心。'); else if (vr < 0.6) add('vol', 'vol', '缩量', 'flat', `今日成交量仅为前 5 日均量的 ${vr.toFixed(2)} 倍。`, '缩量上涨说明追涨意愿不足;缩量回调往往是良性调整。');
     const hi60 = Math.max(...c.slice(N - 60)); const lo60 = Math.min(...c.slice(N - 60)); const hi250 = Math.max(...c.slice(N - 250)); const lo250 = Math.min(...c.slice(N - 250));
     if (last >= hi250 - 1e-9) add('high', 'h250', '250日新高', 'up', '收盘价创近 250 个交易日(约 1 年)新高。', '创新高意味着上方没有套牢盘,但需要成交量配合。'); else if (last >= hi60 - 1e-9) add('high', 'h60', '60日新高', 'up', '收盘价创近 60 个交易日(约 3 个月)新高。', '突破前期平台后回踩确认,是常见的观察点。'); else if (last <= lo250 + 1e-9) add('high', 'l250', '250日新低', 'down', '收盘价创近 250 个交易日新低。', '创新低说明趋势仍在向下,抄底需要等待企稳信号。'); else if (last <= lo60 + 1e-9) add('high', 'l60', '60日新低', 'down', '收盘价创近 60 个交易日新低。', '');
     const lim = /^(sz300|sz301|sh688)/.test(id) ? 0.2 : 0.1; const p = TD.q[id].price / TD.q[id].prev - 1; if (p >= lim - 0.001) add('limit', 'zt', '涨停', 'up', `今日涨幅 ${(p * 100).toFixed(2)}%,触及涨停价。`, '看封单量与是否反复打开(炸板)判断强弱。'); else if (p <= -lim + 0.001) add('limit', 'dt', '跌停', 'down', `今日跌幅 ${(p * 100).toFixed(2)}%,触及跌停价。`, '');
     let st = 0; for (let i = N - 1; i > 0 && b[i].c >= b[i].o; i--) st++; let sd = 0; for (let i = N - 1; i > 0 && b[i].c < b[i].o; i--) sd++; if (st >= 4) add('streak', 'st', `${st}连阳`, 'up', `最近连续 ${st} 个交易日收阳线(收盘 ≥ 开盘)。`, '连阳之后的缩量整理更稳;长上影线是减速信号。'); else if (sd >= 4) add('streak', 'sd', `${sd}连阴`, 'down', `最近连续 ${sd} 个交易日收阴线。`, '');
     if (TD.lhbHas && TD.lhbHas(id)) add('lhb', 'lhb', '龙虎榜', 'warn', `近 5 个交易日登上龙虎榜:${TD.lhbHas(id)}。`, '在「龙虎榜」页点开可以看买卖席位明细。');
-    const order = { trend: 0, limit: 1, lhb: 2 }; out.sort((x, y) => (order[x.rule] ?? 9) - (order[y.rule] ?? 9)); return (tagCache[key] = out);
+    const order = { limit: 0, lhb: 1, vol: 2, macd: 3, kdj: 3, macross: 3, ma: 4, ma20: 5, high: 5, boll: 6, rsi: 7, streak: 8, trend: 9 }; out.sort((x, y) => (order[x.rule] ?? 9) - (order[y.rule] ?? 9)); return (tagCache[key] = out);
   };
   const tagChip = (id, t, mini) => `<span class="tg ${t.tone} ${mini ? 'mini' : ''}" data-hint="tag:${id}:${t.k}">${t.label}</span>`;
   // inline=true:名称/代码那一行后面的内联标签(不占单独一行);悬停整组显示「技术指标判定」提示,逐个标签悬停看规则。
   TD.tagsHtml = (id, inline) => {
     const all = TD.tagsOf(id); if (!all.length) return '';
-    const st = ST(); const lim = inline ? 3 : 6; const max = st.tagMore ? 99 : lim; const shown = all.slice(0, max);
+    const st = ST(); const lim = inline ? 4 : 6; const max = st.tagMore ? 99 : lim; const shown = all.slice(0, max);
     return `<span class="tagrow ${inline ? 'inline' : ''}" title="技术指标判定 · 悬停看规则">${shown.map((t) => tagChip(id, t)).join('')}${all.length > lim ? `<button class="tg more" data-act="toggle" data-k="tagMore">${st.tagMore ? '收起' : `+${all.length - lim}`}</button>` : ''}</span>`;
   };
+
+  /* ======================================================
+     板块标签:主板 / 创业板 / 科创板 / 北交所(按代码段判断)
+     ====================================================== */
+  TD.boardByCode = (c) => { if (/^(688|689)/.test(c)) return ['科创板', 'kc', '科创']; if (/^(300|301|302)/.test(c)) return ['创业板', 'cy', '创业']; if (/^(8|4|920)/.test(c)) return ['北交所', 'bj', '北交']; if (/^60/.test(c)) return ['沪主板', 'zb', '主板']; return ['深主板', 'zb', '主板']; };
+  TD.boardOf = (id) => { const s = SY(id); return s && s.kind === 'stock' ? TD.boardByCode(s.code) : null; };
+  const chipOf = (b, big) => (big ? `<span class="bchip ${b[1]}" title="${b[0]}">${b[0]}</span>` : `<span class="bchip mini ${b[1]}" title="${b[0]}">${b[2]}</span>`);
+  TD.boardChip = (id, big) => { const b = TD.boardOf(id); return b ? chipOf(b, big) : ''; };
+  TD.boardChipCode = (code) => chipOf(TD.boardByCode(code), false);
   TD.rowTags = (id) => { const n = P().tagShow; if (!n) return ''; const s = SY(id); if (s.kind !== 'stock' && s.kind !== 'etf') return ''; const ts = TD.tagsOf(id).filter((t) => t.rule !== 'trend').slice(0, n); return ts.map((t) => `<span class="mtg ${t.tone}">${t.label.replace(/\(.*\)/, '')}</span>`).join(''); };
   // 过滤框支持 #标签(例:#金叉、#放量)
   const match0 = TD.match; TD.match = (k, s) => { if (typeof k === 'string' && k.trim().startsWith('#')) { const q = k.trim().slice(1); return !q || TD.tagsOf(s.id).some((t) => t.label.includes(q)); } return match0(k, s); };
@@ -228,22 +242,46 @@
   TD.lhbHas = (id) => { const r = TD.lhbRows().find((x) => x.id === id); return r ? r.reason : ''; };
   const seatsOf = (r) => { const h = hashOf(r.name); const mk2 = (n, base) => Array.from({ length: n }, (_, i) => ({ s: SEAT[(h + i * 3) % SEAT.length], v: Math.round(base * (1 - i * 0.17) * (0.8 + ((h >> i) % 5) / 10)) })); const buy = mk2(5, Math.abs(r.net) / 1e4 * 2600 + 3200), sell = mk2(5, Math.abs(r.net) / 1e4 * 2000 + 2600); return { buy, sell }; };
   A.openLhb = (el) => { const st = ST(); st.view = 'lhb'; st.lhbSel = Number(el.dataset.arg) || 0; st.settings = false; TD.render(); };
+  A.lhbOpen = (el) => { const id = el.dataset.sym; if (id) A.openDetail({ dataset: { arg: id } }); };
   A.lhbSel = (el) => { ST().lhbSel = Number(el.dataset.arg); TD.render(); };
   TD.lhbHtml = () => {
     const st = ST(); let rows = TD.lhbRows(); const w = watchIds();
     if (st.lhbTab === 'inst') rows = rows.filter((r) => seatsOf(r).buy.some((x) => x.s === '机构专用')); else if (st.lhbTab === 'watch') rows = rows.filter((r) => r.id && w.has(r.id));
     const sel = rows.find((r) => r.idx === st.lhbSel) || rows[0]; const days = ['12-11 周五', '12-10 周四', '12-09 周三', '12-08 周二', '12-05 周五'];
-    const table = rows.map((r) => `<div class="lh-r ${sel && sel.idx === r.idx ? 'sel' : ''}" data-act="lhbSel" data-arg="${r.idx}"><span class="nm"><b>${r.name}</b><small class="num">${r.code}</small>${r.id && w.has(r.id) ? '<i class="nw-w">自选</i>' : ''}</span><span class="num">${r.price}</span><span class="num ${cls(r.chg)}">${pct(r.chg)}</span><span class="num">${r.amt.toFixed(1)}亿</span><span class="num ${cls(r.net)}">${(r.net / 1e4).toFixed(2)}亿</span><span class="rs">${r.reason}</span></div>`).join('') || '<div class="pop-empty">没有符合条件的上榜记录</div>';
+    const table = rows.map((r) => `<div class="lh-r ${sel && sel.idx === r.idx ? 'sel' : ''}" data-act="lhbSel" data-arg="${r.idx}" ${r.id ? `data-dact="lhbOpen" data-sym="${r.id}" title="单击看席位 · 双击或点名称查看行情"` : ''}><span class="nm"><span class="l1"><b class="${r.id ? 'lk' : ''}" ${r.id ? `data-act="lhbOpen" data-sym="${r.id}"` : ''}>${r.name}</b>${r.id && w.has(r.id) ? '<i class="nw-w">自选</i>' : ''}</span><small class="num">${r.code}${TD.boardChipCode(r.code)}</small></span><span class="num">${r.price}</span><span class="num ${cls(r.chg)}">${pct(r.chg)}</span><span class="num">${r.amt.toFixed(1)}亿</span><span class="num ${cls(r.net)}">${(r.net / 1e4).toFixed(2)}亿</span><span class="rs">${r.reason}</span></div>`).join('') || '<div class="pop-empty">没有符合条件的上榜记录</div>';
     let detail = '<div class="pop-empty">选择左侧一只股票查看买卖席位</div>';
     if (sel) { const sd = seatsOf(sel); const col = (arr, c) => arr.map((x, i) => `<div class="lh-s"><span class="no">${i + 1}</span><span class="sn ${x.s === '机构专用' ? 'inst' : ''}">${x.s}</span><b class="num ${c}">${x.v.toLocaleString()}万</b></div>`).join('');
       detail = `<div class="lh-dh"><div><b>${sel.name}</b> <span class="num muted">${sel.code}</span></div>${sel.id ? `<button class="btn sm" data-act="openDetail" data-arg="${sel.id}">查看行情</button>` : ''}</div><div class="nt">${sel.reason}</div>
         <div class="lh-sum"><div><span>龙虎榜净买入</span><b class="num ${cls(sel.net)}">${(sel.net / 1e4).toFixed(2)}亿</b></div><div><span>成交额</span><b class="num">${sel.amt.toFixed(1)}亿</b></div><div><span>涨跌幅</span><b class="num ${cls(sel.chg)}">${pct(sel.chg)}</b></div></div>
         <div class="lh-t up">买入前五席位</div>${col(sd.buy, 'up')}<div class="lh-t down">卖出前五席位</div>${col(sd.sell, 'down')}<div class="nt" style="margin-top:8px">数据来自新浪龙虎榜页面(收盘后 17:30 左右更新),席位名称与金额以交易所披露为准。</div>`; }
-    return `<div class="lhb"><div class="nw-head"><div><h2>龙虎榜</h2><div class="sub"><span>每个交易日收盘后更新</span><span class="faint">·</span><span>新浪 · 备选同花顺</span></div></div></div>
+    return `<div class="lhb"><div class="nw-head"><div><h2>龙虎榜</h2><div class="sub"><span>每个交易日收盘后更新</span><span class="faint">·</span><span>新浪 · 备选同花顺</span><span class="faint">·</span><span>双击一行或点名称跳到行情</span></div></div></div>
       <div class="nw-bar"><div class="seg sm">${days.map((d, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="toast" data-arg="原型仅演示 12-11 当日">${d}</button>`).join('')}</div><span class="spacer"></span>${TD.seg('lhbTab', [['all', '全部上榜'], ['inst', '有机构席位'], ['watch', '自选相关']])}</div>
       <div class="lh-cols"><div class="lh-list"><div class="lh-r th"><span>股票</span><span>收盘价</span><span>涨跌幅</span><span>成交额</span><span>净买入</span><span>上榜原因</span></div>${table}</div><div class="lh-det">${detail}</div></div>
       <div class="bd-foot">以上为原型示例数据。龙虎榜是交易所公开信息,仅在触发异常波动条件的个股上榜,不代表买卖建议。</div></div>`;
   };
+
+
+  /* ======================================================
+     涨跌停:涨停板 / 跌停板 / 炸板(新浪全市场榜单 + 涨跌停价计算,无需额外接口)
+     ====================================================== */
+  const LZ = [['深华发A', '000020', 14.52, 10.02, 8.3, 6.8, 11.2], ['世纪华通', '002602', 8.91, 9.99, 52.4, 9.7, 13.5], ['泰晶科技', '603738', 21.6, 10.0, 6.8, 7.4, 10.0], ['华映科技', '000536', 4.37, 10.08, 32.75, 12.3, 15.1], ['国芯科技', '688262', 35.8, 20.0, 14.1, 18.6, 21.4], ['金橙科技', '301288', 27.15, 20.0, 5.2, 21.2, 20.0], ['天通股份', '600330', 18.92, 10.0, 22.7, 8.9, 12.3], ['利欧股份', '002131', 3.52, 10.0, 18.9, 5.3, 10.0], ['新华传媒', '600825', 9.18, 10.04, 11.6, 14.2, 10.0], ['*ST九鼎', '600053', 6.33, 5.0, 0.5, 3.1, 5.0], ['北交示例', '832000', 12.4, 30.0, 0.9, 9.8, 30.0], ['中恒电气', '002364', 15.6, 10.03, 9.4, 11.6, 14.8]];
+  const LD = [['天龙集团', '300063', 5.12, -19.9, 9.6, 12.4, 20.0], ['华立股份', '603038', 12.44, -10.0, 20.97, 9.1, 10.0], ['ST东时', '603377', 2.91, -5.0, 1.01, 2.8, 5.0], ['比亚迪示例', '002594', 212.8, -9.98, 58.1, 3.4, 12.1], ['创新医疗', '002173', 17.25, -10.01, 14.9, 10.2, 11.3], ['科创示例', '688100', 22.3, -20.0, 3.3, 15.9, 21.0]];
+  const LB = [['东方海洋', '002086', 5.31, 6.12, 70.05, 22.4, 11.0, 10.0], ['捷荣技术', '002855', 13.11, 4.8, 18.7, 15.1, 9.8, 10.0], ['浙江东方', '600120', 4.76, 3.9, 29.06, 8.6, 8.2, 10.0], ['青海春天', '600381', 5.89, 2.2, 8.06, 12.0, 9.1, 10.0], ['四通股份', '603838', 14.15, 5.7, 12.88, 16.8, 8.8, 10.0], ['金徽酒', '603919', 18.92, 3.1, 9.95, 6.2, 7.4, 10.0], ['红太阳', '000525', 5.15, 7.4, 11.92, 19.0, 11.1, 10.0], ['科创炸板示例', '688010', 41.2, 8.4, 6.1, 14.3, 17.5, 20.0]];
+  TD.limitHtml = () => {
+    const st = ST(); const tab = st.limitTab || 'up'; const M = TD.mkt;
+    const sealRate = Math.round((M.limitUp / (M.limitUp + LB.length * 3)) * 100);
+    const stat = (t, v, c) => `<div class="lm-s"><span>${t}</span><b class="num ${c || ''}">${v}</b></div>`;
+    const row = (r, kind) => { const [name, code, price, chg, amt, turn, amp, ex] = r; const id = Object.keys(TD.symbols).find((i) => SY(i).code === code); const last = kind === 'blast' ? `<span class="num up">+${(Number(ex) || 0).toFixed(2)}%</span>` : `<span class="num">${amp.toFixed(1)}%</span>`;
+      return `<div class="lm-r" ${id ? `data-act="openDetail" data-arg="${id}"` : `data-act="toast" data-arg="原型里没有这只标的的详情"`} title="点击查看行情"><span class="nm"><b>${name}</b><small class="num">${code}${TD.boardChipCode(code)}</small></span><span class="num">${price}</span><span class="num ${cls(chg)}">${pct(chg)}</span>${last}<span class="num">${amt.toFixed(2)}亿</span><span class="num">${turn.toFixed(1)}%</span></div>`; };
+    const lists = { up: LZ.map((r) => row(r)), down: LD.map((r) => row(r)), blast: LB.map((r) => row([r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]], 'blast')) };
+    const head = tab === 'blast' ? ['最高涨幅', '成交额'] : ['振幅', '成交额'];
+    return `<div class="lm"><div class="nw-head"><div><h2>涨跌停</h2><div class="sub">${sessionNoteSafe()}<span>按各板块涨跌幅限制计算(主板 10% · 创业板 / 科创板 20% · 北交所 30% · ST 5%)</span><span class="faint">·</span><span>新浪全市场榜单</span></div></div></div>
+      <div class="lm-stats">${stat('涨停', M.limitUp, 'up')}${stat('跌停', M.limitDown, 'down')}${stat('炸板', LB.length * 3, '')}${stat('封板率', sealRate + '%', '')}${stat('连板最高', '5 板', 'up')}</div>
+      <div class="nw-bar">${TD.seg('limitTab', [['up', `涨停板 ${M.limitUp}`], ['down', `跌停板 ${M.limitDown}`], ['blast', `炸板 ${LB.length * 3}`]])}<span class="spacer"></span><span class="faint" style="font-size:11px">点击一行查看行情</span></div>
+      <div class="lm-list"><div class="lm-r th"><span>股票</span><span>现价</span><span>涨跌幅</span><span>${head[0]}</span><span>成交额</span><span>换手率</span></div>${lists[tab].join('')}</div>
+      <div class="bd-foot">炸板 = 盘中触及涨停价但收盘未封住。封板率 = 涨停 ÷ (涨停 + 炸板)。涨停价按前收盘与板块比例计算,可能与交易所有一个最小价位的误差。以上为原型示例数据。</div></div>`;
+  };
+  const sessionNoteSafe = () => { const vs = ST().viewState; return TD.sessTag(vs === 'normal' || !vs ? 'normal' : vs); };
 
   /* ======================================================
      七、设置分区:历史数据 / 快讯 / 技术标签
@@ -288,7 +326,7 @@
     enter: reset({ sel: 'sh600519', chartMode: 'kline_day', viewState: 'normal' }),
     render() {
       const st = ST();
-      return ctl([lab('图表'), TD.seg('chartMode', [['minute', '分时'], ['minute5', '5日'], ['kline_day', '日K'], ['kline_week', '周K'], ['kline_month', '月K']]), lab('历史数据状态'), TD.seg('histMode', [['ok', '已完整'], ['syncing', '首次补全中'], ['partial', '部分失败'], ['fail', '首页也失败']]), lab('竞价区段'), TD.sw('prefs.kAuction')]) +
+      return ctl([lab('图表'), TD.seg('chartMode', [['minute', '分时'], ['k_m30', '5日 / 30分'], ['kline_day', '日K'], ['kline_week', '周K'], ['kline_month', '月K']]), lab('历史数据状态'), TD.seg('histMode', [['ok', '已完整'], ['syncing', '首次补全中'], ['partial', '部分失败'], ['fail', '首页也失败']]), lab('竞价区段'), TD.sw('prefs.kAuction')]) +
         ctl([lab('标的'), `<div class="seg">${[['sh600519', '贵州茅台'], ['sz300750', '宁德时代'], ['sh588170', 'ETF'], ['sh000001', '上证指数']].map(([i, t]) => `<button class="${st.sel === i ? 'on' : ''}" data-act="set" data-k="sel" data-v="${i}">${t}</button>`).join('')}</div>`, `<span class="hint">鼠标在 K 线上移动看悬浮窗;拖动 / 触控板横滑往前翻;右上「全部」一屏看完 21 年;「竞价」开关控制分时左侧灰色区段</span>`]) + win(900) +
         sec('一、悬浮窗里有什么', '', tbl(['区块', '内容', '说明'], [
           ['标题', '日期 + 星期 + 周期(日K / 周K / 月K / 5分K…)', '周 K、月 K 显示该周 / 月最后一个交易日'],
@@ -346,7 +384,7 @@
     enter: reset({ view: 'news' }),
     render() {
       const st = ST();
-      return ctl([lab('当前页'), TD.seg('view', [['board', '看板'], ['news', '快讯'], ['lhb', '龙虎榜']]), lab('提醒范围'), TD.seg('prefs.newsScope', [['important', '仅重要'], ['watch', '仅自选相关'], ['both', '重要 + 自选相关']]), lab('系统提醒'), TD.sw('prefs.newsAlert'), `<button class="btn sm" data-act="newsPush">模拟一条新快讯</button>`]) + win(820)
+      return ctl([lab('当前页'), TD.seg('view', [['board', '看板'], ['news', '快讯'], ['limit', '涨跌停'], ['lhb', '龙虎榜']]), lab('提醒范围'), TD.seg('prefs.newsScope', [['important', '仅重要'], ['watch', '仅自选相关'], ['both', '重要 + 自选相关']]), lab('系统提醒'), TD.sw('prefs.newsAlert'), `<button class="btn sm" data-act="newsPush">模拟一条新快讯</button>`]) + win(820)
         + sec('一、快讯怎么设计', '', tbl(['区域', '设计', '为什么'], [
           ['入口', '分类栏「市场」→「快讯」(带未读红点);窄轨道 / 分类条 / 标题下拉里同样有', '快讯是持续流动的信息,和「标的分类」不是一回事'],
           ['时间轴', '左侧时间 + 竖线,按「今天 / 昨天」分组;红色圆点 = 重要(财联社加红),粗体【标题】+ 正文两行折叠,点击展开全文', '常规电报产品(财联社 / 同花顺 7×24)的做法:时间优先、可快速扫读'],

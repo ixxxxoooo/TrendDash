@@ -21,7 +21,7 @@
 
   /* ---------- 模拟市场数据(口径见「数据源盘点」) ---------- */
   const M = (TD.mkt = {
-    updated: '15:00:03', amt: 17284, prevAmt: 15950,
+    updated: '15:00:03', amt: 17284, prevAmt: 15950, amtHist: [['12-05', 14210], ['12-08', 14860], ['12-09', 15380], ['12-10', 16020], ['12-11', 15950]],
     up: 1796, down: 3398, flat: 211, limitUp: 47, limitDown: 18,
     // 各板块涨 / 跌 / 平(新浪 hs_a / sh_a / sz_a / cyb / kcb / bj 节点)
     boards: [['沪市主板', 1012, 1203, 61, 8519], ['深市主板', 566, 1197, 58, 5291], ['创业板', 133, 862, 36, 3128], ['科创板', 52, 521, 23, 1692], ['北交所', 33, 115, 33, 176]],
@@ -65,7 +65,9 @@
       ${o.mini ? '' : `<div class="sp">${TD.spark(id, { w: '100%', h: 24, fill: true, base: true })}</div>`}
       <div class="m">${o.note || s.amt ? `<span>${o.note || '成交 ' + s.amt}</span>` : ''}</div></div>`;
   };
-  const aIdxModule = () => card('A 股主要指数', '腾讯 · 一次请求取全部', `<div class="bd-idx">${P().boardAIdx.map((id) => idxCard(id)).join('')}</div>`, { right: sessionNote() });
+  // 列数:让每一行都铺满(8 张 = 4 × 2;9 张 = 3 × 3),不留半行空白
+  const fillCols = (n) => { let best = 4, bc = 1e9; for (const c of [6, 5, 4, 3]) { if (c > n && n > 0) continue; const rows = Math.ceil(n / c); const blank = rows * c - n; const cost = blank * 2 + rows; if (cost < bc) { bc = cost; best = c; } } return Math.min(best, Math.max(n, 1)); };
+  const aIdxModule = () => card('A 股主要指数', '腾讯 · 一次请求取全部', `<div class="bd-idx fill" style="--cols:${fillCols(P().boardAIdx.length)}">${P().boardAIdx.map((id) => idxCard(id)).join('')}</div>`, { right: sessionNote() });
 
   /* ---------- 看板:市场情绪(涨跌家数 / 成交额 / 分布) ---------- */
   const sentimentModule = () => {
@@ -78,7 +80,10 @@
       <div class="bd-hist">${bins}</div>`;
     const dAmt = M.amt - M.prevAmt;
     const boards = M.boards.map(([n, u, d, f, a]) => { const t = u + d + f; return `<div class="bd-brow"><span class="nm">${n}</span><div class="bd-ratio sm"><i class="up" style="width:${(u / t) * 100}%"></i><i class="flat" style="width:${(f / t) * 100}%"></i><i class="down" style="width:${(d / t) * 100}%"></i></div><span class="num c1"><span class="up">${u}</span>/<span class="down">${d}</span></span><span class="num c2 muted">${yi(a)}</span></div>`; }).join('');
-    const right = `<div class="bd-amt"><span class="lab">两市成交额</span><b class="num">${yi(M.amt)}</b><span class="num ${cls(dAmt)}">较昨日 ${yi(dAmt, true)}(${dAmt >= 0 ? '放量' : '缩量'} ${Math.abs((dAmt / M.prevAmt) * 100).toFixed(1)}%)</span></div><div class="bd-bt"><span>板块</span><span>涨 / 跌</span><span>成交额</span></div>${boards}`;
+    const avg5 = M.amtHist.reduce((a, x) => a + x[1], 0) / M.amtHist.length; const vsAvg = (M.amt / avg5 - 1) * 100; const vsPrev = (dAmt / M.prevAmt) * 100;
+    const vt = vsPrev > 5 && vsAvg > 8 ? ['放量', 'up'] : vsPrev < -5 && vsAvg < -8 ? ['缩量', 'down'] : ['平量', 'flat'];
+    const hmx = Math.max(M.amt, ...M.amtHist.map((x) => x[1])); const bars5 = [...M.amtHist, ['今日', M.amt]].map(([d, v], i, a) => `<i class="${i === a.length - 1 ? 'now' : ''}" style="height:${Math.max(6, (v / hmx) * 30)}px" title="${d} ${yi(v)}"><em>${(v / 10000).toFixed(2)}</em></i>`).join('');
+    const right = `<div class="bd-amt"><span class="lab">两市成交额(沪 + 深 + 北)</span><b class="num">${yi(M.amt)}</b><div class="vrow"><span class="vchip ${vt[1]}">${vt[0]}</span><span class="num ${cls(dAmt)}">较昨日 ${yi(dAmt, true)}(${vsPrev >= 0 ? '+' : ''}${vsPrev.toFixed(1)}%)</span><span class="num ${cls(vsAvg)}">较近 5 日均额 ${vsAvg >= 0 ? '+' : ''}${vsAvg.toFixed(1)}%</span></div></div><div class="amt5">${bars5}</div><div class="bd-bt"><span>板块</span><span>涨 / 跌</span><span>成交额</span></div>${boards}`;
     return `<div class="bd-grid2">${card('市场情绪', `沪深京 ${tot} 只 · 新浪全市场榜单统计`, body)}${card('成交与板块广度', '腾讯指数成交额 + 新浪分板块', right)}</div>`;
   };
 
@@ -107,16 +112,17 @@
   const GLOBAL_GROUPS = [['hk', '港股', ['hkHSI', 'hkHSTECH'], '已收盘 16:08'], ['us', '美股', ['gDJIA', 'gIXIC', 'gSPX'], '周五已收盘'], ['jk', '日韩', ['gN225', 'gKS11', 'gKQ11'], '已收盘'], ['eu', '欧洲', ['gDAX', 'gUKX', 'gCAC'], '已收盘'], ['ot', '其他亚太', ['gTWII', 'gSTI', 'gSENSEX'], '已收盘']];
   const globalModule = () => {
     const st = ST(); const tab = st.globalTab; const pick = P().boardGlobal;
-    const groups = GLOBAL_GROUPS.filter((g) => tab === 'all' || tab === g[0]).map(([k, n, ids, status]) => { const list = ids.filter((id) => pick.includes(id)); if (!list.length) return ''; return `<div class="bd-gh"><b>${n}</b><span class="sesstag"><i></i>${status}</span></div><div class="bd-idx g">${list.map((id) => idxCard(id, { mini: true, note: SY(id).mkt })).join('')}</div>`; }).join('') || '<div class="pop-empty">没有选中的指数,到 设置 → 看板 里勾选</div>';
-    return card('海外与港股', '新浪 · 腾讯 · 按各市场开收盘自动降频', groups, { right: tabs('globalTab', [['all', '全部'], ['hk', '港股'], ['us', '美股'], ['jk', '日韩'], ['eu', '欧洲'], ['ot', '其他']]) });
+    const groups = GLOBAL_GROUPS.filter((g) => tab === 'all' || tab === g[0]).map(([k, n, ids, status]) => { const list = ids.filter((id) => pick.includes(id)); if (!list.length) return ''; return `<div class="bd-gp"><div class="bd-gh"><b>${n}</b><span class="sesstag"><i></i>${status}</span></div><div class="bd-idx fill" style="--cols:${Math.min(list.length, 3)}">${list.map((id) => idxCard(id, { mini: true, note: SY(id).mkt })).join('')}</div></div>`; }).join('');
+    const body = groups ? `<div class="bd-gg">${groups}</div>` : '<div class="pop-empty">没有选中的指数,到 设置 → 看板 里勾选</div>';
+    return card('海外与港股', '新浪 · 腾讯 · 按各市场开收盘自动降频', body, { right: tabs('globalTab', [['all', '全部'], ['hk', '港股'], ['us', '美股'], ['jk', '日韩'], ['eu', '欧洲'], ['ot', '其他']]) });
   };
-  const commodityModule = () => card('大宗商品与 A50', '新浪', `<div class="bd-idx g">${['fuGC00Y', 'fuSI00Y', 'fuCL00Y', 'fuAU0', 'fuHG00Y', 'fuCHA50'].map((id) => idxCard(id, { mini: true, note: SY(id).ex })).join('')}</div>`);
+  const commodityModule = () => card('大宗商品与 A50', '新浪', `<div class="bd-idx fill" style="--cols:3">${['fuGC00Y', 'fuSI00Y', 'fuCL00Y', 'fuAU0', 'fuHG00Y', 'fuCHA50'].map((id) => idxCard(id, { mini: true, note: SY(id).ex })).join('')}</div>`);
 
   /* ---------- 看板:整体 ---------- */
   TD.boardHtml = () => {
     const mods = P().boardMods; const vs = ST().viewState;
     const head = `<div class="bd-head"><div><h2>市场看板</h2><div class="sub">${sessionNote()}<span class="num">数据更新于 ${!vs || vs === 'normal' ? TD.fmt.clock() : '15:00:03'}</span><span>· 腾讯 / 新浪</span></div></div></div>`;
-    return `<div class="board">${head}${mods.aidx ? aIdxModule() : ''}${mods.sentiment ? sentimentModule() : ''}${mods.flow ? `<div class="bd-grid2">${flowModule()}${sectorModule()}</div>` : ''}${mods.rank ? `<div class="bd-grid1">${stockRankModule()}</div>` : ''}${mods.global ? globalModule() : ''}${mods.commodity ? commodityModule() : ''}
+    return `<div class="board">${head}${mods.aidx ? aIdxModule() : ''}${mods.sentiment ? sentimentModule() : ''}${mods.flow ? `<div class="bd-grid2">${flowModule()}${sectorModule()}</div>` : ''}${mods.rank || mods.commodity ? `<div class="bd-grid2">${mods.rank ? stockRankModule() : ''}${mods.commodity ? commodityModule() : ''}</div>` : ''}${mods.global ? globalModule() : ''}
       <div class="bd-foot">${I('info', 12)} 资金流向按成交额划分单子大小,各家口径不同,与券商 / 其它软件的数字不会完全一致;数据来自公开接口,仅供个人参考,不构成投资建议。看板不可见或窗口关闭时不发请求。</div></div>`;
   };
   // 看板工具栏:刷新 + 自定义(弹层里勾选模块)
@@ -184,7 +190,7 @@
     if (s.kind === 'stock' || s.kind === 'etf') { a = flowPanel(id); b = envPanel(id); }
     else if (s.kind === 'cnindex') { a = breadthPanel(id); b = envPanel(id); }
     else if (s.kind === 'gindex') { a = linkPanel(id); b = envPanel(id); }
-    else { a = exchangeNote(); b = linkPanel(id); }
+    else { a = linkPanel(id); b = envPanel(id); } // 期货没有资金流向:不放空面板,直接用全球联动 + 大盘环境两块填满
     return `<div class="dextra">${a}${b}</div>`;
   };
 
@@ -195,7 +201,7 @@
     const nav = TD.settingsNav.map((g) => `<div class="sn-g">${g.g}</div>` + g.items.map((it) => `<div class="sn-i ${cur === it.id ? 'on' : ''}" data-sn="${it.id}" data-act="setSec" data-arg="${it.id}">${I(it.ic, 15)}<span>${it.t}</span>${it.id === 'sec-update' && upd ? '<i class="reddot"></i>' : ''}</div>`).join('')).join('');
     const name = (TD.settingsNav.flatMap((g) => g.items).find((x) => x.id === cur) || {}).t || '';
     return `<div class="mainwin lay-settings" style="${h}"><aside class="sw-nav"><div class="tlbar"><div class="tl"><i></i><i></i><i></i></div></div>
-      <div class="sw-top"><button class="sw-back" data-act="toggleSettings" title="返回行情 (Esc)">${I('chevr', 13)}<span>返回</span></button><b>偏好设置</b></div>
+      <div class="sw-top"><button class="ibtn sw-back tip" data-tip="返回 (Esc)" data-act="toggleSettings">${I('chevl', 16)}</button><b>偏好设置</b></div>
       <div class="sw-search"><label class="field">${I('search')}<input data-bind="setQuery" placeholder="搜索设置" value="${TD.esc(st.setQuery || '')}">${st.setQuery ? `<span class="clr" data-act="set" data-k="setQuery" data-v="">${I('x')}</span>` : ''}</label></div>
       <div class="sw-list">${nav}<div class="sw-empty" data-sw-empty style="display:none">没有匹配的设置</div></div>
       <div class="sw-foot"><span>TrendDash ${TD.version}</span><span class="spacer"></span><kbd>⌘,</kbd></div></aside>
