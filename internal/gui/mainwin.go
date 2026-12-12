@@ -15,9 +15,8 @@ import (
 
 // MainSize 主窗口默认尺寸(同 prototype 的 980x680)。
 const (
-	MainWidth  = 980
-	MainHeight = 680
-	sideWidth  = 250
+	MainWidth  = 1180
+	MainHeight = 720
 )
 
 // dragItem 侧栏拖拽排序时携带的自选条目 ID。
@@ -26,7 +25,13 @@ type dragItem struct{ ID string }
 // mainState 主窗口的局部界面状态。
 type mainState struct {
 	filter     *ui.Signal[string]
-	sideHidden *ui.Signal[bool]
+	cat        *ui.Signal[string] // 用户选择的分类(可能已失效,生效值见 curCat)
+	curCat     *ui.Memo[string]   // 生效的分类:失效时回落到「全部」
+	sortOpen   *ui.Signal[bool]   // 排序菜单
+	styleOpen  *ui.Signal[bool]   // 分类栏样式菜单
+	titleOpen  *ui.Signal[bool]   // 「仅标题」样式的分类下拉
+	batchOpen  *ui.Signal[bool]   // 批量添加对话框
+	filterEl   ui.Element         // 过滤框,供 ⌘F 聚焦
 	addOpen    *ui.Signal[bool]
 	addName    *ui.Signal[string] // 添加自选的目标分组名称(下拉框的值)
 	groupsOpen *ui.Signal[bool]
@@ -36,12 +41,18 @@ type mainState struct {
 	delOpen    *ui.Signal[bool]
 	dropHot    *ui.Signal[string] // 拖拽悬停的条目 / 分组 ID
 	newGroup   *ui.Signal[string]
+	entries    *ui.Memo[[]listEntry] // 当前列表的行(分组标题 + 标的)
+	alertFor   *ui.Signal[string]    // 正在编辑价格提醒的标的(空=未打开)
 }
 
-func newMainState() *mainState {
-	return &mainState{
+func (m *Model) newMainState() *mainState {
+	st := &mainState{
 		filter:     ui.NewSignal(""),
-		sideHidden: ui.NewSignal(false),
+		cat:        ui.NewSignal(m.Prefs.Get().MainCategory),
+		sortOpen:   ui.NewSignal(false),
+		styleOpen:  ui.NewSignal(false),
+		titleOpen:  ui.NewSignal(false),
+		batchOpen:  ui.NewSignal(false),
 		addOpen:    ui.NewSignal(false),
 		addName:    ui.NewSignal(""),
 		groupsOpen: ui.NewSignal(false),
@@ -52,6 +63,12 @@ func newMainState() *mainState {
 		dropHot:    ui.NewSignal(""),
 		newGroup:   ui.NewSignal(""),
 	}
+	st.curCat = ui.NewMemo(func() string { return m.resolveCat(st.cat.Get()) })
+	st.entries = ui.NewMemoFunc(func() []listEntry {
+		return m.listEntries(st.curCat.Get(), strings.TrimSpace(st.filter.Get()))
+	}, entriesEqual)
+	st.alertFor = ui.NewSignal("")
+	return st
 }
 
 // MainWindowView 返回主窗口的视图构造函数。
@@ -59,9 +76,10 @@ func (m *Model) MainWindowView() func() {
 	return func() {
 		c := ui.Current()
 		m.installTheme(c)
-		st := newMainState()
+		st := m.newMainState()
 		vib := c.Vibrancy()
-		bar := c.TitleBar()
+		active := c.WindowActive()
+		es := m.effectiveStyle(c)
 
 		// 选中项失效(被删除)或尚未选择时,自动落到第一个自选。
 		ui.Watch(func() string { return m.firstSymbolIfInvalid() }, func(first, _ string) {
@@ -76,23 +94,40 @@ func (m *Model) MainWindowView() func() {
 				m.UpdatePrefs(func(p *core.PrefsData) { p.LastSymbol = full })
 			}
 		})
+		// 记住停留的分类。
+		ui.Watch(st.curCat.Get, func(id, _ string) {
+			if m.Prefs.Get().MainCategory != id {
+				m.UpdatePrefs(func(p *core.PrefsData) { p.MainCategory = id })
+			}
+		})
+		m.mainShortcuts(c, st)
 
 		c.Root().Style(s.Background(s.Transparent), s.TextColor(colT1))
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			ui.Show(func() bool { return !st.sideHidden.Get() }, func() { m.sidebar(c, st, vib) })
+			ui.DynamicOn(es.Get, func(style core.CatStyle) {
+				switch style {
+				case core.CatFull:
+					m.catColumn(c, st, vib, active)
+					m.listColumn(c, st, style, false, active)
+				case core.CatRail:
+					m.railColumn(c, st, vib, active)
+					m.listColumn(c, st, style, false, active)
+				default: // 分类条 / 仅标题
+					m.tabsColumn(c, st, style, vib, active)
+				}
+			})
 			// 右侧主区域:顶栏 + 滚动内容,不透明底。
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Background(colWin)).Children(func() {
 				ui.Row().DragWindow().Style(
 					s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.Align(s.Center), s.Gap(10),
-					s.PaddingRight(20), s.FontSize(13), s.FontWeight(s.Semibold),
-					s.PaddingLeft(func() float32 {
-						if st.sideHidden.Get() {
-							return max(20, bar.Get().Left)
-						}
-						return 20
-					}),
+					s.PaddingX(20), s.FontSize(13), s.FontWeight(s.Semibold),
 				).Children(func() {
-					iconBtn("sidebar", "显示 / 隐藏侧栏", nil, func() { st.sideHidden.Update(func(b bool) bool { return !b }) })
+					iconBtn("sidebar", "收起 / 展开分类栏 (⌥⌘S)", func() bool { return m.PrefsSig.Get().CatCollapsed }, m.toggleCollapse)
+					styleBtn := iconBtn("grid", "分类栏样式与汇总", st.styleOpen.Get, func() { st.styleOpen.Update(func(b bool) bool { return !b }) })
+					ui.Popover(styleBtn, st.styleOpen, func(panel ui.Element) {
+						panel.Style(s.Width(250), s.Padding(6), s.Radius(10), s.Gap(1))
+						m.styleMenu()
+					}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
 					ui.Text(func() string {
 						if m.Settings.Get() {
 							return "偏好设置"
@@ -113,6 +148,90 @@ func (m *Model) MainWindowView() func() {
 	}
 }
 
+// styleMenu 分类栏样式菜单:展开样式、收起后样式、汇总信息(与「设置 → 主窗口」同一份偏好)。
+func (m *Model) styleMenu() {
+	row := func(label, hint string, on func(core.PrefsData) bool, apply func(*core.PrefsData)) {
+		menuRow(label, hint, func() bool { return on(m.PrefsSig.Get()) }, func() { m.UpdatePrefs(apply) })
+	}
+	menuHead("分类栏 · 展开时")
+	for _, o := range []struct {
+		v core.CatStyle
+		t string
+	}{{core.CatFull, "三栏(完整分类栏)"}, {core.CatRail, "窄轨道"}, {core.CatChips, "分类条(胶囊)"}} {
+		o := o
+		row(o.t, "", func(p core.PrefsData) bool { return p.CatStyle == o.v }, func(p *core.PrefsData) { p.CatStyle = o.v })
+	}
+	menuHead("收起后显示为")
+	for _, o := range []struct {
+		v core.CatStyle
+		t string
+	}{{core.CatRail, "窄轨道"}, {core.CatChips, "分类条(胶囊)"}, {core.CatTitle, "仅标题下拉"}} {
+		o := o
+		row(o.t, "", func(p core.PrefsData) bool { return p.CatCollapsedStyle == o.v }, func(p *core.PrefsData) { p.CatCollapsedStyle = o.v })
+	}
+	menuHead("分类汇总")
+	for _, o := range []struct {
+		v    core.CatSummary
+		t, h string
+	}{{core.CatSummaryFull, "涨跌家数 + 平均涨幅", "仅三栏有家数"}, {core.CatSummaryAvg, "仅平均涨幅", ""}, {core.CatSummaryNone, "不显示", ""}} {
+		o := o
+		row(o.t, o.h, func(p core.PrefsData) bool { return p.CatSummary == o.v }, func(p *core.PrefsData) { p.CatSummary = o.v })
+	}
+	ui.Text("更多选项见 设置 → 主窗口").Style(s.FontSize(10.5), s.TextColor(colT2), s.PaddingX(8), s.PaddingY(6))
+}
+
+// mainShortcuts 主窗口快捷键:⌘0 全部 · ⌘1–9 切换分类 · ⌘F 或 / 过滤 · ⌘N 添加 · ⇧⌘N 批量添加 · ⌥⌘S 收起分类栏 · ↑↓ 切换标的。
+func (m *Model) mainShortcuts(c *ui.Context, st *mainState) {
+	digits := []ui.Key{ui.Key0, ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
+	for i, k := range digits {
+		i := i
+		ui.Shortcut(ui.Super, k, func() {
+			defs := m.categories()
+			if i < len(defs) {
+				m.pickCat(st, defs[i].ID)
+			}
+		})
+	}
+	focusFilter := func() {
+		if st.filterEl != (ui.Element{}) {
+			st.filterEl.Focus()
+		}
+	}
+	ui.Shortcut(ui.Super, ui.KeyF, focusFilter)
+	ui.Shortcut(0, ui.KeySlash, focusFilter)
+	ui.Shortcut(ui.Super, ui.KeyN, func() { m.toggleAdd(st) })
+	ui.Shortcut(ui.Super|ui.Shift, ui.KeyN, func() { st.addOpen.Set(false); st.batchOpen.Set(true) })
+	ui.Shortcut(ui.Super|ui.Alt, ui.KeyS, m.toggleCollapse)
+	step := func(d int) func() {
+		return func() {
+			if m.Settings.Peek() {
+				return
+			}
+			var ids []string
+			for _, e := range st.entries.Peek() {
+				if !e.Header {
+					ids = append(ids, e.ItemID)
+				}
+			}
+			cur := -1
+			for i, id := range ids {
+				if it, _, _, ok := m.itemByID(id); ok && it.Symbol.Full() == m.Sel.Peek() {
+					cur = i
+				}
+			}
+			next := min(max(cur+d, 0), len(ids)-1)
+			if next < 0 {
+				return
+			}
+			if it, _, _, ok := m.itemByID(ids[next]); ok {
+				m.pickSymbol(it.Symbol.Full())
+			}
+		}
+	}
+	ui.Shortcut(0, ui.KeyDown, step(1))
+	ui.Shortcut(0, ui.KeyUp, step(-1))
+}
+
 // firstSymbolIfInvalid 选中项不在自选里(或未选)时返回第一个自选的代码,否则返回空。
 func (m *Model) firstSymbolIfInvalid() string {
 	cur := m.Sel.Get()
@@ -130,50 +249,11 @@ func (m *Model) firstSymbolIfInvalid() string {
 	return first
 }
 
-// ---------- 侧栏 ----------
-
-func (m *Model) sidebar(c *ui.Context, st *mainState, vib ui.Reader[bool]) {
-	active := c.WindowActive()
-	ui.Row().Style(s.Height(s.Fill), s.NoShrink(true)).Children(func() {
-		ui.Column().Style(
-			s.Width(sideWidth-1), s.Height(s.Fill), s.Position(s.Relative),
-			s.Background(func() s.Color {
-				if vib.Get() {
-					return s.Transparent
-				}
-				return colSide
-			}),
-		).Children(func() {
-			// 标题区:给红绿灯留位,右侧是添加 / 管理分组按钮。
-			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.PaddingX(14), s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Spacer()
-				plus := iconBtn("plus", "搜索并添加自选", st.addOpen.Get, func() { st.addOpen.Update(func(b bool) bool { return !b }) })
-				ui.Popover(plus, st.addOpen, func(panel ui.Element) {
-					panel.Style(s.Width(340), s.Padding(0), s.Radius(12))
-					m.addPopover(c, st)
-				}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
-				iconBtn("foldergear", "管理分组", nil, func() { st.groupsOpen.Set(true) })
-			})
-			// 过滤框。
-			ui.Row().Style(s.Width(s.Fill), s.PaddingX(10), s.PaddingBottom(6), s.NoShrink(true)).Children(func() {
-				searchField(st.filter, "过滤:名称 / 代码 / 拼音").Style(s.Grow(1), s.MinWidth(0))
-			})
-			ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.PaddingX(8), s.PaddingBottom(8)).Children(func() {
-					m.sideList(c, st, active)
-				})
-			})
-			// 底部栏:设置按钮 + 标的计数。固定在列表下方、不与列表重叠。
-			m.sideFooter()
-		})
-		ui.Box().Style(s.Width(.5), s.Height(s.Fill), s.Background(colSep), s.NoShrink(true))
-	})
-}
+// ---------- 侧栏公共件 ----------
 
 // sideFooter 侧栏底部栏(40pt):左侧「调节」图标的设置按钮,右侧「N 个标的 · M 个分组」。
 // 旧版是悬浮在列表上的 Liquid Glass 圆钮:磨砂后发灰、盖住最后一行,图标也像太阳,所以改成固定栏。
 func (m *Model) sideFooter() {
-	hasUpdate := func() bool { return m.Update.Get().Phase == UpdateAvailable }
 	total := ui.NewMemo(func() int {
 		n := 0
 		for _, g := range m.GroupsSig.Get() {
@@ -185,56 +265,32 @@ func (m *Model) sideFooter() {
 		s.Width(s.Fill), s.Height(40), s.NoShrink(true), s.PaddingX(10), s.Gap(8), s.Align(s.Center),
 		s.BorderWidth(.5, 0, 0, 0), s.BorderColor(colSep),
 	).Children(func() {
-		tip := func() string {
-			if hasUpdate() {
-				return "偏好设置 (⌘,) · 有新版本可更新"
-			}
-			return "偏好设置 (⌘,)"
-		}
-		ui.ButtonBase().Label("偏好设置").Tooltip(tip).OnClick(func() { m.Settings.Update(func(b bool) bool { return !b }) }).Style(
-			s.Position(s.Relative), s.Width(28), s.Height(28), s.Radius(7), s.NoShrink(true),
-			s.Align(s.Center), s.Justify(s.Center), s.TextColor(colT1),
-			fadeColors, s.Hover(s.Background(colHover)), s.Cursor(s.CursorPointer),
-			s.When(m.Settings.Get, s.Background(colAccentSoft), s.TextColor(colAccent)),
-		).Children(func() {
-			ui.Icon(icon("sliders")).Style(s.Width(14), s.Height(14))
-			ui.Show(hasUpdate, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(7), s.Height(7), s.Radius(3.5), s.Background(colDanger))
-			})
-		})
+		m.settingsButton()
 		ui.Text(func() string {
-			return fmt.Sprintf("%d 个标的 · %d 个分组", total.Get(), len(m.GroupsSig.Get()))
+			return fmt.Sprintf("%d 个标的 · %d 个分类", total.Get(), len(m.GroupsSig.Get()))
 		}).Style(s.FontSize(11), s.TextColor(colT2), tnum, s.SingleLine(true))
 	})
 }
 
-// sideList 分组标题 + 自选行;过滤时隐藏不匹配项并禁用拖拽。
-func (m *Model) sideList(c *ui.Context, st *mainState, active ui.Reader[bool]) {
-	ui.Dynamic(func() {
-		key := strings.TrimSpace(st.filter.Get())
-		groups := m.GroupsSig.Get()
-		shown := 0
-		for _, g := range groups {
-			var items []int
-			for i, it := range g.Items {
-				if key == "" || m.matchKey(key, it) {
-					items = append(items, i)
-				}
-			}
-			if key != "" && len(items) == 0 {
-				continue
-			}
-			shown++
-			m.groupHeader(c, st, g)
-			for _, i := range items {
-				m.sideRow(c, st, g, i, key == "", active)
-			}
+// settingsButton 「偏好设置」按钮:有新版本时带红点。
+func (m *Model) settingsButton() {
+	hasUpdate := func() bool { return m.Update.Get().Phase == UpdateAvailable }
+	tip := func() string {
+		if hasUpdate() {
+			return "偏好设置 (⌘,) · 有新版本可更新"
 		}
-		if shown == 0 {
-			ui.Column().Style(s.Width(s.Fill), s.Height(120), s.Align(s.Center), s.Justify(s.Center), s.FontSize(12), s.TextColor(colT2)).Children(func() {
-				ui.Text("没有匹配「" + key + "」的自选")
-			})
-		}
+		return "偏好设置 (⌘,)"
+	}
+	ui.ButtonBase().Label("偏好设置").Tooltip(tip).OnClick(func() { m.Settings.Update(func(b bool) bool { return !b }) }).Style(
+		s.Position(s.Relative), s.Width(28), s.Height(28), s.Radius(7), s.NoShrink(true),
+		s.Align(s.Center), s.Justify(s.Center), s.TextColor(colT1),
+		fadeColors, s.Hover(s.Background(colHover)), s.Cursor(s.CursorPointer),
+		s.When(m.Settings.Get, s.Background(colAccentSoft), s.TextColor(colAccent)),
+	).Children(func() {
+		ui.Icon(icon("sliders")).Style(s.Width(14), s.Height(14))
+		ui.Show(hasUpdate, func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(7), s.Height(7), s.Radius(3.5), s.Background(colDanger))
+		})
 	})
 }
 
@@ -272,9 +328,12 @@ func (m *Model) groupHeader(c *ui.Context, st *mainState, g core.WatchGroup) {
 	})
 }
 
-// sideRow 侧栏自选行:名称 + 代码,右侧现价与涨跌幅;选中为强调色底白字。
-func (m *Model) sideRow(c *ui.Context, st *mainState, g core.WatchGroup, idx int, canDrag bool, active ui.Reader[bool]) {
-	it := g.Items[idx]
+// listRow 标的列表行:名称 + 代码,右侧现价与涨跌幅;选中为强调色底白字。
+func (m *Model) listRow(c *ui.Context, st *mainState, itemID string, canDrag bool, active ui.Reader[bool]) {
+	it, _, _, ok := m.itemByID(itemID)
+	if !ok {
+		return
+	}
 	full := it.Symbol.Full()
 	q := m.Quote(full)
 	selected := func() bool { return !m.Settings.Get() && m.Sel.Get() == full }
@@ -288,17 +347,14 @@ func (m *Model) sideRow(c *ui.Context, st *mainState, g core.WatchGroup, idx int
 			return base()
 		}
 	}
-	row := ui.ButtonBase().Label(it.Name).OnClick(func() {
-		m.Settings.Set(false)
-		m.Sel.Set(full)
-	}).Style(
+	row := ui.ButtonBase().Label(it.Name).OnClick(func() { m.pickSymbol(full) }).Style(
 		s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.PaddingX(8), s.PaddingY(4), s.Radius(6), s.Position(s.Relative),
 		fadeColors, s.Hover(s.Background(colHover)),
 		s.When(selected, s.Background(colSel)),
 		s.When(func() bool { return selected() && active.Get() }, s.Background(colAccent)),
 		s.Cursor(s.CursorDefault),
 	).ContextMenu(func(menu *ui.Menu) {
-		m.sideItemMenu(menu, c, st, g, idx)
+		m.sideItemMenu(menu, c, st, it.ID)
 	}).OnDragOver(func(_ dragItem, over bool) {
 		if over {
 			st.dropHot.Set(hotID)
@@ -307,7 +363,9 @@ func (m *Model) sideRow(c *ui.Context, st *mainState, g core.WatchGroup, idx int
 		}
 	}).OnDrop(func(d dragItem, _ ui.Point) {
 		st.dropHot.Set("")
-		m.Watch.MoveItem(d.ID, g.ID, idx)
+		if _, g, idx, ok := m.itemByID(it.ID); ok {
+			m.Watch.MoveItem(d.ID, g.ID, idx)
+		}
 	})
 	if canDrag {
 		row = row.DragFrom(func() any { return dragItem{ID: it.ID} })
@@ -319,6 +377,10 @@ func (m *Model) sideRow(c *ui.Context, st *mainState, g core.WatchGroup, idx int
 				ui.Show(pinned, func() {
 					ui.Icon(icon("pin")).Style(s.Width(9), s.Height(9), s.Opacity(.8),
 						s.TextColor(fgSel(func() s.Color { return colT2 })))
+				})
+				ui.Show(func() bool { return m.hasActiveAlert(full) }, func() {
+					ui.Icon(icon("bell")).Style(s.Width(9), s.Height(9), s.Opacity(.9),
+						s.TextColor(fgSel(func() s.Color { return colWarn })))
 				})
 			})
 			ui.Text(it.Symbol.DisplayCode()).Style(s.FontSize(10.5), tnum, s.TextColor(fgSel(func() s.Color { return colT2 })))
@@ -336,9 +398,12 @@ func (m *Model) sideRow(c *ui.Context, st *mainState, g core.WatchGroup, idx int
 	})
 }
 
-// sideItemMenu 自选行右键菜单。
-func (m *Model) sideItemMenu(menu *ui.Menu, c *ui.Context, st *mainState, g core.WatchGroup, idx int) {
-	it := g.Items[idx]
+// sideItemMenu 标的行右键菜单。
+func (m *Model) sideItemMenu(menu *ui.Menu, c *ui.Context, st *mainState, itemID string) {
+	it, g, idx, ok := m.itemByID(itemID)
+	if !ok {
+		return
+	}
 	full := it.Symbol.Full()
 	p := m.Prefs.Get()
 	pinned, floating := contains(p.Pinned, full), contains(p.FloatingSymbols, full)
@@ -356,17 +421,19 @@ func (m *Model) sideItemMenu(menu *ui.Menu, c *ui.Context, st *mainState, g core
 			c.Toast("已移出悬浮窗")
 		}
 	})
-	menu.Item("在主面板中查看").OnClick(func() { m.Settings.Set(false); m.Sel.Set(full) })
+	menu.Item("价格提醒…").OnClick(func() { m.pickSymbol(full); st.alertFor.Set(full) })
+	menu.Item("在主面板中查看").OnClick(func() { m.pickSymbol(full) })
 	menu.Separator()
+	manual := m.PrefsSig.Peek().SortBy == core.SortCustom && !core.IsSmartCategory(st.curCat.Peek())
 	top := menu.Item("置顶").OnClick(func() { m.Watch.MoveItem(it.ID, g.ID, 0) })
-	if idx <= 0 {
+	if idx <= 0 || !manual {
 		top.Disabled(true)
 	}
 	end := menu.Item("移到末尾").OnClick(func() { m.Watch.MoveItem(it.ID, g.ID, len(g.Items)) })
-	if idx >= len(g.Items)-1 {
+	if idx >= len(g.Items)-1 || !manual {
 		end.Disabled(true)
 	}
-	menu.Submenu("移动到分组", func(sub *ui.Menu) {
+	menu.Submenu("移动到分类", func(sub *ui.Menu) {
 		for _, other := range m.GroupsSig.Peek() {
 			if other.ID == g.ID {
 				continue
@@ -423,8 +490,10 @@ func (m *Model) addPopover(c *ui.Context, st *mainState) {
 	}
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(10), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text("加入分组").Style(s.FontSize(12), s.TextColor(colT2))
-			ui.Select(st.addName, names.Get).Label("加入分组").Style(s.Width(130), s.FontSize(12))
+			ui.Text("加入分类").Style(s.FontSize(12), s.TextColor(colT2))
+			ui.Select(st.addName, names.Get).Label("加入分类").Style(s.Width(130), s.FontSize(12))
+			ui.Spacer()
+			textBtn("批量添加…", btnOpt{small: true, kind: btnPlain}, func() { st.addOpen.Set(false); st.batchOpen.Set(true) })
 		})
 		ui.Box().Style(s.Width(s.Fill), s.PaddingX(10), s.PaddingBottom(8)).Children(func() {
 			f := searchField(query, "搜索 代码 / 名称 / 拼音")
@@ -452,6 +521,7 @@ func (m *Model) addPopover(c *ui.Context, st *mainState) {
 
 // mainDialogs 主窗口的模态层:管理分组、重命名、删除分组确认。
 func (m *Model) mainDialogs(c *ui.Context, st *mainState) {
+	m.batchDialog(c, st)
 	// 管理分组。
 	ui.Dialog(st.groupsOpen, func(panel ui.Element) {
 		panel.Label("管理分组")

@@ -153,12 +153,12 @@ func TestMainWindowDialogs(t *testing.T) {
 	settle(tt)
 	saveShot(t, tt, "main-add")
 	tt.Key(0, ui.KeyEscape)
-	if err := tt.Click("管理分组"); err != nil {
+	if err := tt.Click("管理分类"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 	saveShot(t, tt, "main-groups")
-	if !tt.HasText("新建分组名称") && !tt.HasText("管理分组") {
+	if !tt.HasText("新建分组名称") && !tt.HasText("管理分类") {
 		t.Errorf("管理分组对话框未出现: %q", tt.Texts())
 	}
 	_ = m
