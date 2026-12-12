@@ -52,9 +52,9 @@ func TestMainCategoryStyles(t *testing.T) {
 		must      []string
 		counts    bool
 	}{
-		{"full", false, core.CatFull, []string{"智能分类", "新建分类…", "管理分类"}, true},
-		{"rail", false, core.CatRail, []string{"新建", "涨幅榜"}, false},
-		{"chips", false, core.CatChips, []string{"过滤:名称 / 代码 / 拼音", "涨幅榜"}, false},
+		{"full", false, core.CatFull, []string{"市场", "看板", "智能分类", "新建分类…", "管理分类"}, true},
+		{"rail", false, core.CatRail, []string{"看板", "新建", "涨幅榜"}, false},
+		{"chips", false, core.CatChips, []string{"过滤:名称 / 代码 / 拼音 / #标签", "涨幅榜"}, false},
 		{"title", true, core.CatTitle, []string{"切换分类"}, false},
 	}
 	for _, tc := range cases {
@@ -90,13 +90,19 @@ func TestMainCategorySummaryModes(t *testing.T) {
 	m, tt := newMainTester(t)
 	setPrefs(m, func(p *core.PrefsData) { p.CatSummary = core.CatSummaryAvg })
 	settle(tt)
-	if hasPrefixText(tt, "↑") || indexOfText(tt, "均") < 0 {
-		t.Errorf("仅平均涨幅:不应有家数、应有「均」: %q", tt.Texts())
+	if hasPrefixText(tt, "↑") {
+		t.Errorf("仅平均涨幅:不应出现涨跌家数: %q", tt.Texts())
+	}
+	if !textContains(tt, "%") {
+		t.Errorf("仅平均涨幅:应仍显示百分比汇总: %q", tt.Texts())
+	}
+	if indexOfText(tt, "均") >= 0 {
+		t.Errorf("汇总不应再出现「均」字: %q", tt.Texts())
 	}
 	setPrefs(m, func(p *core.PrefsData) { p.CatSummary = core.CatSummaryNone })
 	settle(tt)
-	if hasPrefixText(tt, "↑") || indexOfText(tt, "均") >= 0 {
-		t.Errorf("不显示汇总时不应出现涨跌与均值: %q", tt.Texts())
+	if hasPrefixText(tt, "↑") {
+		t.Errorf("不显示汇总时不应出现涨跌家数: %q", tt.Texts())
 	}
 }
 

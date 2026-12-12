@@ -98,6 +98,12 @@ func (m *Model) MainWindowView() func() {
 				m.UpdatePrefs(func(p *core.PrefsData) { p.MainCategory = id })
 			}
 		})
+		// 看板可见时,刷新协程需要把看板行情一并取回。
+		ui.Watch(m.View.Get, func(v, _ string) {
+			m.boardActive.Store(v == ViewBoard)
+			m.Sched.Reschedule()
+		})
+		ui.OnCleanup(func() { m.boardActive.Store(false) })
 		m.mainShortcuts(c, st)
 
 		c.Root().Style(s.Background(s.Transparent), s.TextColor(colT1))
@@ -210,6 +216,9 @@ func (m *Model) mainShortcuts(c *ui.Context, st *mainState) {
 	ui.Shortcut(ui.Super, ui.KeyN, func() { m.toggleAdd(st) })
 	ui.Shortcut(ui.Super|ui.Shift, ui.KeyN, func() { st.addOpen.Set(false); st.batchOpen.Set(true) })
 	ui.Shortcut(ui.Super|ui.Alt, ui.KeyS, m.toggleCollapse)
+	ui.Shortcut(ui.Super|ui.Shift, ui.KeyB, func() { m.openMarket(st, ViewBoard) })
+	ui.Shortcut(ui.Super|ui.Shift, ui.KeyL, func() { m.openMarket(st, ViewLHB) })
+	ui.Shortcut(ui.Super|ui.Shift, ui.KeyK, func() { m.openMarket(st, ViewNews) })
 	step := func(d int) func() {
 		return func() {
 			if m.Settings.Peek() {
@@ -240,21 +249,18 @@ func (m *Model) mainShortcuts(c *ui.Context, st *mainState) {
 	ui.Shortcut(0, ui.KeyUp, step(-1))
 }
 
-// firstSymbolIfInvalid 选中项不在自选里(或未选)时返回第一个自选的代码,否则返回空。
+// firstSymbolIfInvalid 选中项不可展示(未选 / 不在自选且不在最近查看)时返回第一个自选,否则返回空。
 func (m *Model) firstSymbolIfInvalid() string {
 	cur := m.Sel.Get()
-	first := ""
+	if m.selectionValid(cur) {
+		return ""
+	}
 	for _, g := range m.GroupsSig.Get() {
 		for _, it := range g.Items {
-			if first == "" {
-				first = it.Symbol.Full()
-			}
-			if it.Symbol.Full() == cur {
-				return ""
-			}
+			return it.Symbol.Full()
 		}
 	}
-	return first
+	return ""
 }
 
 // ---------- 侧栏公共件 ----------
@@ -283,19 +289,8 @@ func (m *Model) sideFooter() {
 // settingsButton 「偏好设置」按钮:有新版本时带红点。
 func (m *Model) settingsButton() {
 	hasUpdate := func() bool { return m.Update.Get().Phase == UpdateAvailable }
-	tip := func() string {
-		if hasUpdate() {
-			return "偏好设置 (⌘,) · 有新版本可更新"
-		}
-		return "偏好设置 (⌘,)"
-	}
-	ui.ButtonBase().Label("偏好设置").Tooltip(tip).OnClick(func() { m.Settings.Update(func(b bool) bool { return !b }) }).Style(
-		s.Position(s.Relative), s.Width(28), s.Height(28), s.Radius(7), s.NoShrink(true),
-		s.Align(s.Center), s.Justify(s.Center), s.TextColor(colT1),
-		fadeColors, s.Hover(s.Background(colHover)), s.Cursor(s.CursorPointer),
-		s.When(m.Settings.Get, s.Background(colAccentSoft), s.TextColor(colAccent)),
-	).Children(func() {
-		ui.Icon(icon("sliders")).Style(s.Width(14), s.Height(14))
+	ui.Box().Style(s.Position(s.Relative)).Children(func() {
+		iconBtn("sliders", "偏好设置 (⌘,)", m.Settings.Get, func() { m.Settings.Update(func(b bool) bool { return !b }) })
 		ui.Show(hasUpdate, func() {
 			ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(7), s.Height(7), s.Radius(3.5), s.Background(colDanger))
 		})
@@ -344,7 +339,7 @@ func (m *Model) listRow(c *ui.Context, st *mainState, itemID string, canDrag boo
 	}
 	full := it.Symbol.Full()
 	q := m.Quote(full)
-	selected := func() bool { return !m.Settings.Get() && m.Sel.Get() == full }
+	selected := func() bool { return m.View.Get() == ViewList && !m.Settings.Get() && m.Sel.Get() == full }
 	pinned := func() bool { return contains(m.PrefsSig.Get().Pinned, full) }
 	hotID := "i:" + it.ID
 	fgSel := func(base func() s.Color) func() s.Color {
@@ -390,6 +385,7 @@ func (m *Model) listRow(c *ui.Context, st *mainState, itemID string, canDrag boo
 					ui.Icon(icon("bell")).Style(s.Width(9), s.Height(9), s.Opacity(.9),
 						s.TextColor(fgSel(func() s.Color { return colWarn })))
 				})
+				m.listRowTag(it.Symbol)
 			})
 			ui.Text(it.Symbol.DisplayCode()).Style(s.FontSize(10.5), tnum, s.TextColor(fgSel(func() s.Color { return colT2 })))
 		})

@@ -448,9 +448,13 @@ type klineChart struct {
 	decimals       int
 	redUp, stealth bool
 	start, total   int // 可见区在完整序列里的起点与总根数(总览条与「距最新」使用)
+	all            []data.KLineBar
+	allMA          [4][]float64 // MA5/10/20/60,全长
+	sym            data.Symbol
 }
 
 var klineMAPeriods = [3]int{5, 10, 20}
+var klineMATooltip = [4]int{5, 10, 20, 60}
 
 // newKLineChart 按视图窗口取可见的那几根,并计算 MA5/10/20(从完整序列算,翻到哪里均线都连续)。
 func newKLineChart(se data.KLineSeries, view klineView, ind core.KIndicator, redUp, stealth bool) *klineChart {
@@ -464,7 +468,13 @@ func newKLineChart(se data.KLineSeries, view klineView, ind core.KIndicator, red
 	if dec <= 0 {
 		dec = se.Symbol.Kind().Decimals()
 	}
-	kc := &klineChart{win: w, ind: ind, period: se.Period, decimals: dec, redUp: redUp, stealth: stealth, start: start, total: n}
+	kc := &klineChart{
+		win: w, ind: ind, period: se.Period, decimals: dec, redUp: redUp, stealth: stealth,
+		start: start, total: n, all: se.Bars, sym: se.Symbol,
+	}
+	for i, period := range klineMATooltip {
+		kc.allMA[i] = se.MovingAverage(period)
+	}
 	if ind != core.KIndVolume {
 		kc.ix = computeIndicators(se.Bars).slice(start, end)
 	}
@@ -610,8 +620,31 @@ func (c *klineChart) drawPrice(p *ui.Painter, r ui.Rect, pal chartPalette) {
 		drawLine(p, r.X, yy, r.X+r.W, yy, .5, pal.grid)
 		drawText(p, fmtPrice(v, c.decimals), r.X-6, yy, alignRight, pal.text, 10, true)
 	}
-	bodyW := float32(math.Max(1.5, float64(r.W/float32(len(bars)+1))*0.65))
+	step := r.W / float32(len(bars)+1)
+	dense := step < 1.6
+	bodyW := float32(math.Max(1.5, float64(step)*0.65))
 	pad := (hi - lo) * 0.06
+	if dense {
+		var seg [][2]float32
+		for i, b := range bars {
+			seg = append(seg, [2]float32{xOf(i), yOf(b.Close)})
+		}
+		lc := pal.down
+		if bars[len(bars)-1].Close >= bars[0].Close {
+			lc = pal.up
+		}
+		area := &ui.Path{}
+		area.MoveTo(seg[0][0], r.Y+r.H)
+		for _, pt := range seg {
+			area.LineTo(pt[0], pt[1])
+		}
+		area.LineTo(seg[len(seg)-1][0], r.Y+r.H).Close()
+		p.FillPathGradient(area, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+			{Color: lc.Alpha(.25), At: 0}, {Color: lc.Alpha(.02), At: 1},
+		}})
+		p.StrokePolyline(seg, 1.2, lc)
+		return
+	}
 	for i, b := range bars {
 		col := pal.down
 		if b.IsUp() {
@@ -762,8 +795,16 @@ func (c *klineChart) hoverIndex(f float32) (int, bool) {
 
 func (c *klineChart) cursor(idx int) (float32, float32, bool) { return c.fraction(idx), 0, false }
 
-// tooltip K 线的悬停信息由图表上方的信息栏展示,图内不画提示框。
+// tooltip K 线用 Overlay 悬浮窗;此处不画内置提示框。
 func (c *klineChart) tooltip(int, chartPalette) []tipLine { return nil }
+
+// klineTip 为 Overlay 生成 K 线悬浮窗文本。
+func (c *klineChart) klineTip(visIdx int, pal chartPalette) []tipLine {
+	return klineTipLines(klineTipPayload{
+		Sym: c.sym, Period: c.period, All: c.all, MA: c.allMA,
+		VisStart: c.start, VisIdx: visIdx, Decimals: c.decimals,
+	}, pal)
+}
 
 // ---------- 图表宿主 ----------
 
@@ -804,14 +845,26 @@ type chartNav struct {
 	reset func()
 }
 
+// chartHoverAt 支持竞价区等非均匀横轴的悬停命中。
+type chartHoverAt interface {
+	chartContent
+	hoverAt(x, y float32, g chartGeometry) (idx int, ok bool, inAuction bool)
+	auctionTooltip(ai int, pal chartPalette) []tipLine
+}
+
+// chartPointerSink 指针移动时回传位置(用于 K 线 Overlay 定位)。
+type chartPointerSink func(x, y float32, hover int, ok bool, tip []tipLine)
+
 // chartHost 是承载图表的元素:内容信号变化时重绘,悬停只重绘光标与提示框。
 // onHover 在悬停序号变化时回调(K 线信息栏使用),离开时 ok 为 false。
 // nav 非 nil 时支持拖动平移、横向滚动平移、⌘ + 滚轮 / 双指捏合缩放、双击复位。
-func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHover func(idx int, ok bool), nav *chartNav) ui.Element {
+func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHover func(idx int, ok bool), nav *chartNav, sink chartPointerSink) ui.Element {
 	var box ui.Element
 	hover := -1
+	auction := -1
 	dragging := false
 	var startX float32
+	var ptrX, ptrY float32
 	set := func(i int) {
 		if i == hover {
 			return
@@ -821,6 +874,36 @@ func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHo
 			onHover(i, i >= 0)
 		}
 		box.Repaint()
+	}
+	palFor := func() chartPalette {
+		return chartPalette{
+			up: m.UpColor.Peek(), down: m.DownColor.Peek(), text: colT2,
+			warn: colWarn, blue: colAccent, purple: colPurple,
+		}
+	}
+	emitSink := func() {
+		if sink == nil {
+			return
+		}
+		c := content.Peek()
+		if c == nil || (hover < 0 && auction < 0) {
+			sink(ptrX, ptrY, hover, false, nil)
+			return
+		}
+		pal := palFor()
+		var tips []tipLine
+		if auction >= 0 {
+			if ha, ok := c.(chartHoverAt); ok {
+				tips = ha.auctionTooltip(auction, pal)
+			}
+		} else if kc, ok := c.(*klineChart); ok {
+			tips = kc.klineTip(hover, pal)
+		} else if k5, ok := c.(*klineFiveDayChart); ok {
+			tips = k5.inner.klineTip(hover, pal)
+		} else {
+			tips = c.tooltip(hover, pal)
+		}
+		sink(ptrX, ptrY, hover, hover >= 0 || auction >= 0, tips)
 	}
 	plotW := func() float32 {
 		c := content.Peek()
@@ -857,30 +940,65 @@ func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHo
 			c.draw(p, g, pal)
 			if hover >= 0 {
 				drawHover(p, r, g, c, hover, pal)
+			} else if auction >= 0 {
+				if ha, ok := c.(chartHoverAt); ok {
+					drawTipAt(p, r, ha.auctionTooltip(auction, pal), ptrX, ptrY)
+				}
 			}
 		}).
 		OnPointerMove(func(x, y float32) {
+			ptrX, ptrY = x, y
 			c := content.Peek()
 			if c == nil || dragging {
+				auction = -1
 				set(-1)
+				emitSink()
 				return
 			}
 			b := box.Bounds()
 			g := geometryFor(ui.Rect{X: 0, Y: 0, W: b.W, H: b.H}, c)
+			if ha, ok := c.(chartHoverAt); ok {
+				idx, hit, inAuc := ha.hoverAt(x, y, g)
+				if !hit {
+					auction = -1
+					set(-1)
+					emitSink()
+					return
+				}
+				if inAuc {
+					auction, hover = idx, -1
+					if onHover != nil {
+						onHover(-1, false)
+					}
+					box.Repaint()
+					emitSink()
+					return
+				}
+				auction = -1
+				set(idx)
+				emitSink()
+				return
+			}
 			frac := (x - g.price.X) / g.price.W
 			if frac < -0.02 || frac > 1.02 {
+				auction = -1
 				set(-1)
+				emitSink()
 				return
 			}
 			if idx, ok := c.hoverIndex(float32(math.Min(math.Max(float64(frac), 0), 1))); ok {
+				auction = -1
 				set(idx)
 			} else {
 				set(-1)
 			}
+			emitSink()
 		}).
 		OnHover(func(in bool) {
 			if !in {
+				auction = -1
 				set(-1)
+				emitSink()
 			}
 		})
 	if nav != nil {
@@ -947,6 +1065,31 @@ func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHo
 		box.Repaint()
 	})
 	return el
+}
+
+// drawTipAt 在指针旁绘制简易提示框(竞价区等)。
+func drawTipAt(p *ui.Painter, r ui.Rect, lines []tipLine, ptrX, ptrY float32) {
+	if len(lines) == 0 {
+		return
+	}
+	var maxW, totalH float32
+	layouts := make([]struct{ w, h float32 }, len(lines))
+	for i, ln := range lines {
+		l := p.ShapeText(ln.Text, chartNumStyle(10.5), 0)
+		layouts[i].w, layouts[i].h = l.Width, l.Height
+		maxW = float32(math.Max(float64(maxW), float64(l.Width)))
+		totalH += l.Height
+	}
+	w, h := float32(math.Ceil(float64(maxW)))+14, float32(math.Ceil(float64(totalH)))+8
+	left, top := placeTipBox(ptrX, ptrY, w, h, r.W, r.H)
+	box := ui.Rect{X: left, Y: top, W: w, H: h}
+	p.Fill(box, colWin.Alpha(.94), 6)
+	p.Border(box, colT2.Alpha(.25), .5, 6)
+	y := box.Y + 4
+	for i, ln := range lines {
+		drawText(p, ln.Text, box.X+7, y, alignLeft, ln.Color, 10.5, false)
+		y += layouts[i].h
+	}
 }
 
 // drawHover 十字光标竖线、光标点与提示框。

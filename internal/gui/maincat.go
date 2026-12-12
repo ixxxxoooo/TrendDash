@@ -16,7 +16,7 @@ import (
 // 对应 prototype 的 TD.mainWindow(新版)。
 
 const (
-	catColW       = 196  // 三栏:分类栏宽度
+	catColW       = 220  // 三栏:分类栏宽度
 	railColW      = 76   // 窄轨道宽度
 	listColW      = 248  // 三栏 / 窄轨道:标的列表栏宽度
 	tabsColW      = 272  // 分类条 / 仅标题:合并后的单栏宽度
@@ -38,6 +38,7 @@ func (m *Model) effectiveStyle(c *ui.Context) *ui.Memo[core.CatStyle] {
 
 // pickCat 切换分类:清空过滤词。
 func (m *Model) pickCat(st *mainState, id string) {
+	m.View.Set(ViewList)
 	st.cat.Set(id)
 	st.filter.Set("")
 	st.sortOpen.Set(false)
@@ -71,17 +72,18 @@ func (m *Model) catColumn(c *ui.Context, st *mainState, vib ui.Reader[bool], act
 			ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.PaddingX(8), s.PaddingBottom(8), s.Gap(1)).Children(func() {
 					ui.Dynamic(func() {
-						defs := m.categories()
-						var smart []catDef
-						for _, d := range defs {
-							switch {
-							case d.Smart:
-								smart = append(smart, d)
-							default:
-								m.catRow(c, st, d, active)
-								if d.ID == core.CatAll {
-									catSep()
-								}
+						catHeadLabel("市场")
+						for _, e := range marketEntries {
+							m.catMarketRow(st, e, active)
+						}
+						catSep()
+						for _, d := range m.categories() {
+							if d.Smart {
+								continue
+							}
+							m.catRow(c, st, d, active)
+							if d.ID == core.CatAll {
+								catSep()
 							}
 						}
 						ui.ButtonBase().Label("新建分类…").OnClick(func() { st.groupsOpen.Set(true) }).Style(
@@ -91,13 +93,7 @@ func (m *Model) catColumn(c *ui.Context, st *mainState, vib ui.Reader[bool], act
 							ui.Icon(icon("plus")).Style(s.Width(15), s.Height(15), s.Opacity(.75))
 							ui.Text("新建分类…")
 						})
-						if len(smart) > 0 {
-							catSep()
-							ui.Text("智能分类").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colT2), s.PaddingX(8), s.PaddingTop(2), s.PaddingBottom(4))
-							for _, d := range smart {
-								m.catRow(c, st, d, active)
-							}
-						}
+						m.smartCatBlock(c, st, active)
 					})
 				})
 			})
@@ -111,6 +107,37 @@ func catSep() {
 	ui.Box().Style(s.Width(s.Fill), s.Height(.5), s.Background(colSep), s.MarginY(6), s.NoShrink(true))
 }
 
+func (m *Model) smartCatBlock(c *ui.Context, st *mainState, active ui.Reader[bool]) {
+	if !m.PrefsSig.Get().SmartCats {
+		return
+	}
+	var rank, kind []catDef
+	for _, d := range m.categories() {
+		if !d.Smart {
+			continue
+		}
+		if core.IsSmartTypeCategory(d.ID) {
+			kind = append(kind, d)
+		} else {
+			rank = append(rank, d)
+		}
+	}
+	if len(rank) == 0 && len(kind) == 0 {
+		return
+	}
+	catSep()
+	catHeadLabel("智能分类")
+	for _, d := range rank {
+		m.catRow(c, st, d, active)
+	}
+	if len(kind) > 0 {
+		ui.Box().Style(s.Width(s.Fill), s.Height(.5), s.Background(colSep), s.MarginY(4), s.NoShrink(true))
+		for _, d := range kind {
+			m.catRow(c, st, d, active)
+		}
+	}
+}
+
 // catFg 选中且窗口活跃时文字为白色,否则用 base。
 func (m *Model) catFg(st *mainState, id string, active ui.Reader[bool], base func() s.Color) func() s.Color {
 	return func() s.Color {
@@ -121,10 +148,10 @@ func (m *Model) catFg(st *mainState, id string, active ui.Reader[bool], base fun
 	}
 }
 
-// catRow 分类栏的一行:图标 + 名称(+ 汇总)+ 数量。
+// catRow 分类栏的一行:图标 + 名称 + 右侧汇总。
 func (m *Model) catRow(c *ui.Context, st *mainState, d catDef, active ui.Reader[bool]) {
 	id := d.ID
-	selected := func() bool { return st.curCat.Get() == id }
+	selected := func() bool { return !m.inMarketView() && st.curCat.Get() == id }
 	hotID := "c:" + id
 	droppable := id != core.CatAll && !d.Smart
 	row := ui.ButtonBase().Label(d.Name).OnClick(func() { m.pickCat(st, id) }).Style(
@@ -153,11 +180,8 @@ func (m *Model) catRow(c *ui.Context, st *mainState, d catDef, active ui.Reader[
 	fg2 := m.catFg(st, id, active, func() s.Color { return colT2 })
 	row.Children(func() {
 		ui.Icon(icon(d.Icon)).Style(s.Width(15), s.Height(15), s.Opacity(.75), s.TextColor(fg))
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Start), s.Gap(0)).Children(func() {
-			ui.Text(d.Name).Style(s.SingleLine(true), s.TextColor(fg))
-			m.catSummary(st, id, true, active, s.FontSize(10.5), s.TextColor(fg2))
-		})
-		ui.Text(func() string { return fmt.Sprint(len(m.catItems(id))) }).Style(s.FontSize(11), tnum, s.TextColor(fg2))
+		ui.Text(d.Name).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true), s.TextColor(fg))
+		m.catSummary(st, id, true, active, fg2)
 	})
 }
 
@@ -188,33 +212,70 @@ func (m *Model) catMenu(menu *ui.Menu, c *ui.Context, st *mainState, id, name st
 	}
 }
 
-// catSummary 分类汇总:「↑涨 ↓跌 · 均 +x.xx%」。涨跌家数只在 counts 为真(三栏样式)且偏好为「完整」时显示;
-// 偏好为「不显示」时整行隐藏。fg 非空时用于统一着色(选中行的白字),否则涨跌分色。
-func (m *Model) catSummary(st *mainState, id string, counts bool, active ui.Reader[bool], attrs ...s.Attr) {
+// catSummary 分类行右侧汇总:「↑N ↓N · +x.xx%」(无「均」字)。涨跌家数只在 counts 且偏好为「完整」时显示。
+func (m *Model) catSummary(st *mainState, id string, counts bool, active ui.Reader[bool], fg2 func() s.Color) {
 	mode := func() core.CatSummary { return m.PrefsSig.Get().CatSummary }
-	sel := func() bool { return st.curCat.Get() == id && active.Get() }
+	sel := func() bool { return !m.inMarketView() && st.curCat.Get() == id && active.Get() }
+	stat := ui.NewMemo(func() core.CatStat { return m.catStat(id) })
 	tone := func(t func() data.Trend) func() s.Color {
 		return func() s.Color {
 			if sel() {
-				return colWhite.Alpha(.88)
+				return colWhite.Alpha(.92)
+			}
+			if fg2 != nil {
+				return fg2()
 			}
 			return m.trendColorOr(t(), colT2)
 		}
 	}
-	ui.Show(func() bool { return mode() != core.CatSummaryNone && m.catStat(id).N > 0 }, func() {
-		ui.Row().Style(s.Of(attrs...), s.Gap(5), s.Align(s.Center), s.NoWrap(true)).Children(func() {
-			ui.Show(func() bool { return counts && mode() == core.CatSummaryFull }, func() {
-				ui.Text(func() string { return fmt.Sprintf("↑%d", m.catStat(id).Up) }).Style(tnum, s.TextColor(tone(func() data.Trend { return data.TrendUp })))
-				ui.Text(func() string { return fmt.Sprintf("↓%d", m.catStat(id).Down) }).Style(tnum, s.TextColor(tone(func() data.Trend { return data.TrendDown })))
-				ui.Show(func() bool { return m.catStat(id).Flat > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprintf("−%d", m.catStat(id).Flat) }).Style(tnum)
+	pctTone := func() s.Color {
+		if sel() {
+			return colWhite.Alpha(.92)
+		}
+		return m.trendColorOr(trendOfDiff(stat.Get().Avg, 0.005), colT2)
+	}
+	ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoWrap(true), s.NoShrink(true), s.FontSize(11), tnum).Children(func() {
+		ui.Show(func() bool { return stat.Get().N > 0 }, func() {
+			ui.DynamicOn(mode, func(md core.CatSummary) {
+				if md == core.CatSummaryNone {
+					ui.Text(func() string { return fmt.Sprint(stat.Get().N) }).Style(s.TextColor(func() s.Color {
+						if fg2 != nil {
+							return fg2()
+						}
+						return colT2
+					}))
+					return
+				}
+				ui.Show(func() bool { return counts && md == core.CatSummaryFull }, func() {
+					ui.Text(func() string { return fmt.Sprintf("↑%d", stat.Get().Up) }).Style(s.TextColor(tone(func() data.Trend { return data.TrendUp })))
+					ui.Text(func() string { return fmt.Sprintf("↓%d", stat.Get().Down) }).Style(s.TextColor(tone(func() data.Trend { return data.TrendDown })))
 				})
-				ui.Text("·")
+				ui.Text(func() string { return fmtPercent(stat.Get().Avg) }).Style(s.FontWeight(s.Semibold), s.TextColor(pctTone))
 			})
-			ui.Text("均").Style()
-			ui.Text(func() string { return fmtPercent(m.catStat(id).Avg) }).Style(tnum,
-				s.TextColor(tone(func() data.Trend { return trendOfDiff(m.catStat(id).Avg, 0.005) })))
 		})
+	})
+}
+
+// catMarketRow 三栏样式的市场入口行。
+func (m *Model) catMarketRow(st *mainState, e marketEntry, active ui.Reader[bool]) {
+	selected := func() bool { return m.View.Get() == e.View && active.Get() }
+	fg := func() s.Color {
+		if selected() {
+			return colWhite
+		}
+		return colT1
+	}
+	ui.ButtonBase().Label(e.Name).OnClick(func() { m.openMarket(st, e.View) }).Style(
+		s.Width(s.Fill), s.Height(30), s.Align(s.Center), s.Gap(8), s.PaddingX(8), s.Radius(6), s.FontSize(13),
+		fadeColors, s.Hover(s.Background(colHover)),
+		s.When(selected, s.Background(colAccent)),
+		s.Cursor(s.CursorDefault),
+	).Children(func() {
+		ui.Icon(icon(e.Icon)).Style(s.Width(15), s.Height(15), s.Opacity(.85), s.TextColor(fg))
+		ui.Text(e.Name).Style(s.Grow(1), s.SingleLine(true), s.TextColor(fg))
+		if e.View == ViewNews {
+			ui.DynamicOn(m.NewsUnread.Get, func(n int) { nbadge(n) })
+		}
 	})
 }
 
@@ -227,10 +288,12 @@ func (m *Model) railColumn(c *ui.Context, st *mainState, vib ui.Reader[bool], ac
 			ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(3), s.PaddingBottom(8)).Children(func() {
 					ui.Dynamic(func() {
-						var smart []catDef
+						for _, e := range marketEntries {
+							m.railMarketItem(st, e, active)
+						}
+						ui.Box().Style(s.Width(36), s.Height(.5), s.Background(colSep), s.MarginY(3))
 						for _, d := range m.categories() {
 							if d.Smart {
-								smart = append(smart, d)
 								continue
 							}
 							m.railItem(c, st, d, active)
@@ -238,12 +301,7 @@ func (m *Model) railColumn(c *ui.Context, st *mainState, vib ui.Reader[bool], ac
 						railItemBtn(st, "新建分类", func() { st.groupsOpen.Set(true) }, func() {
 							ui.Icon(icon("plus")).Style(s.Width(16), s.Height(16), s.TextColor(colT2))
 						}, "新建")
-						if len(smart) > 0 {
-							ui.Box().Style(s.Width(36), s.Height(.5), s.Background(colSep), s.MarginY(3))
-							for _, d := range smart {
-								m.railItem(c, st, d, active)
-							}
-						}
+						m.smartRailBlock(c, st, active)
 					})
 				})
 			})
@@ -268,9 +326,66 @@ func railItemBtn(_ *mainState, label string, click func(), glyph func(), name st
 	})
 }
 
+func (m *Model) smartRailBlock(c *ui.Context, st *mainState, active ui.Reader[bool]) {
+	if !m.PrefsSig.Get().SmartCats {
+		return
+	}
+	var rank, kind []catDef
+	for _, d := range m.categories() {
+		if !d.Smart {
+			continue
+		}
+		if core.IsSmartTypeCategory(d.ID) {
+			kind = append(kind, d)
+		} else {
+			rank = append(rank, d)
+		}
+	}
+	if len(rank) == 0 && len(kind) == 0 {
+		return
+	}
+	ui.Box().Style(s.Width(36), s.Height(.5), s.Background(colSep), s.MarginY(3))
+	for _, d := range rank {
+		m.railItem(c, st, d, active)
+	}
+	if len(kind) > 0 {
+		ui.Box().Style(s.Width(36), s.Height(.5), s.Background(colSep), s.MarginY(2))
+		for _, d := range kind {
+			m.railItem(c, st, d, active)
+		}
+	}
+}
+
+func (m *Model) railMarketItem(st *mainState, e marketEntry, active ui.Reader[bool]) {
+	selected := func() bool { return m.View.Get() == e.View }
+	ui.ButtonBase().Label(e.Name).OnClick(func() { m.openMarket(st, e.View) }).Tooltip(e.Name).Style(
+		s.Width(64), s.Align(s.Center), s.Gap(1), s.PaddingY(3), s.Radius(10), s.Cursor(s.CursorDefault),
+		fadeColors, s.Hover(s.Background(colHover)),
+	).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(1)).Children(func() {
+			ui.Box().Style(s.Width(34), s.Height(34), s.Radius(10), s.Position(s.Relative), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(colCard), s.When(selected, s.Background(colAccent))).Children(func() {
+				ui.Icon(icon(e.Icon)).Style(s.Width(17), s.Height(17), s.TextColor(func() s.Color {
+					if selected() {
+						return colWhite
+					}
+					return colT1
+				}))
+				if e.View == ViewNews {
+					ui.Box().Style(s.Position(s.Absolute), s.Top(-4), s.Right(-8)).Children(func() {
+						ui.DynamicOn(m.NewsUnread.Get, func(n int) { nbadge(n) })
+					})
+				}
+			})
+			ui.Text(e.Name).Style(s.FontSize(10), s.TextColor(colT2), s.SingleLine(true), s.MaxWidth(58),
+				s.When(selected, s.TextColor(colT1), s.FontWeight(s.Semibold)))
+		})
+	})
+}
+
 func (m *Model) railItem(c *ui.Context, st *mainState, d catDef, active ui.Reader[bool]) {
 	id := d.ID
-	selected := func() bool { return st.curCat.Get() == id }
+	selected := func() bool { return !m.inMarketView() && st.curCat.Get() == id }
 	hotID := "c:" + id
 	droppable := id != core.CatAll && !d.Smart
 	btn := ui.ButtonBase().Label(d.Name).OnClick(func() { m.pickCat(st, id) }).Tooltip(func() string {
@@ -329,6 +444,7 @@ func (m *Model) tabsColumn(c *ui.Context, st *mainState, style core.CatStyle, vi
 	ui.Row().Style(s.Height(s.Fill), s.NoShrink(true)).Children(func() {
 		ui.Column().Style(s.Width(tabsColW-1), s.Height(s.Fill), s.Position(s.Relative), m.sideBg(vib)).Children(func() {
 			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.PaddingX(14), s.Align(s.Center), s.Gap(8)).Children(func() {
+				m.marketIconStrip(st)
 				ui.Spacer()
 				plus := iconBtn("plus", "搜索并添加自选", st.addOpen.Get, func() { m.toggleAdd(st) })
 				ui.Popover(plus, st.addOpen, func(panel ui.Element) {
@@ -396,9 +512,9 @@ func (m *Model) listColumn(c *ui.Context, st *mainState, style core.CatStyle, em
 				}
 				return m.catName(st.curCat.Get())
 			}, func(name string) {
-				ph := "在「" + name + "」中过滤"
+				ph := "在「" + name + "」中过滤(可用 #标签)"
 				if style == core.CatChips {
-					ph = "过滤:名称 / 代码 / 拼音"
+					ph = "过滤:名称 / 代码 / 拼音 / #标签"
 				}
 				f := searchField(st.filter, ph)
 				f.Style(s.Grow(1), s.MinWidth(0)).Ref(&st.filterEl)
@@ -406,6 +522,10 @@ func (m *Model) listColumn(c *ui.Context, st *mainState, style core.CatStyle, em
 			if style == core.CatChips {
 				m.sortAnchor(st)
 			}
+		})
+		ui.Show(func() bool { return tagFilterHint(st.filter.Get()) != "" }, func() {
+			ui.Text(func() string { return tagFilterHint(st.filter.Get()) }).Style(
+				s.FontSize(10.5), s.TextColor(colT2), s.PaddingX(10), s.PaddingBottom(4), s.LineHeight(1.35))
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.PaddingX(8), s.PaddingBottom(8)).Children(func() {
@@ -457,9 +577,14 @@ func (m *Model) listHead(c *ui.Context, st *mainState, titleDd, counts bool, act
 				ui.Popover(ttl, st.titleOpen, func(panel ui.Element) {
 					panel.Style(s.Width(220), s.Padding(6), s.Radius(10), s.Gap(1))
 					ui.Dynamic(func() {
+						for _, e := range marketEntries {
+							e := e
+							menuRow(e.Name, "", func() bool { return m.View.Get() == e.View }, func() { m.openMarket(st, e.View) })
+						}
+						ui.Box().Style(s.Height(.5), s.Background(colSep), s.MarginY(4))
 						for _, d := range m.categories() {
 							d := d
-							menuRow(d.Name, fmt.Sprint(len(m.catItems(d.ID))), func() bool { return st.curCat.Get() == d.ID }, func() { m.pickCat(st, d.ID) })
+							menuRow(d.Name, fmt.Sprint(len(m.catItems(d.ID))), func() bool { return !m.inMarketView() && st.curCat.Get() == d.ID }, func() { m.pickCat(st, d.ID) })
 						}
 					})
 				}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4})
@@ -471,7 +596,7 @@ func (m *Model) listHead(c *ui.Context, st *mainState, titleDd, counts bool, act
 				ui.DynamicOn(st.curCat.Get, func(id string) {
 					ui.Show(func() bool { return m.PrefsSig.Get().CatSummary != core.CatSummaryNone && m.catStat(id).N > 0 }, func() {
 						ui.Text("·")
-						m.catSummary(st, id, false, ui.NewSignal(false))
+						m.catSummary(st, id, false, ui.NewSignal(false), nil)
 					})
 				})
 			})
@@ -488,12 +613,50 @@ func (m *Model) listHead(c *ui.Context, st *mainState, titleDd, counts bool, act
 }
 
 // chipBar 分类条:每个分类一枚胶囊(名称 + 数量 + 平均涨幅)。
+func (m *Model) marketIconStrip(st *mainState) {
+	ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+		for _, e := range marketEntries {
+			e := e
+			on := func() bool { return m.View.Get() == e.View }
+			if e.View == ViewNews {
+				ui.Box().Style(s.Position(s.Relative)).Children(func() {
+					iconBtn(e.Icon, e.Name, on, func() { m.openMarket(st, e.View) })
+					ui.Box().Style(s.Position(s.Absolute), s.Top(-2), s.Right(-4)).Children(func() {
+						ui.DynamicOn(m.NewsUnread.Get, func(n int) { nbadge(n) })
+					})
+				})
+				continue
+			}
+			iconBtn(e.Icon, e.Name, on, func() { m.openMarket(st, e.View) })
+		}
+	})
+}
+
 func (m *Model) chipBar(st *mainState, active ui.Reader[bool]) {
 	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.PaddingX(10), s.PaddingBottom(8), s.MaxHeight(92), s.Overflow(s.Scroll), s.NoShrink(true)).Children(func() {
 		ui.Dynamic(func() {
+			for _, e := range marketEntries {
+				e := e
+				selected := func() bool { return m.View.Get() == e.View }
+				ui.ButtonBase().Label(e.Name).OnClick(func() { m.openMarket(st, e.View) }).Style(
+					s.Height(24), s.PaddingX(9), s.Radius(12), s.FontSize(12), s.Align(s.Center), s.Gap(5), s.NoWrap(true),
+					s.Background(colCard), s.TextColor(colT1), fadeColors, s.Hover(s.Background(colHover)), s.Cursor(s.CursorDefault),
+					s.When(selected, s.Background(colAccent), s.TextColor(colWhite)),
+				).Children(func() {
+					ui.Icon(icon(e.Icon)).Style(s.Width(11), s.Height(11), s.Opacity(.8))
+					ui.Text(e.Name)
+					if e.View == ViewNews {
+						ui.DynamicOn(m.NewsUnread.Get, func(n int) {
+							if n > 0 {
+								nbadge(n)
+							}
+						})
+					}
+				})
+			}
 			for _, d := range m.categories() {
 				d := d
-				selected := func() bool { return st.curCat.Get() == d.ID }
+				selected := func() bool { return !m.inMarketView() && st.curCat.Get() == d.ID }
 				hotID := "c:" + d.ID
 				b := ui.ButtonBase().Label(d.Name).OnClick(func() { m.pickCat(st, d.ID) }).Style(
 					s.Height(24), s.PaddingX(9), s.Radius(12), s.FontSize(12), s.Align(s.Center), s.Gap(5), s.NoWrap(true),
@@ -549,6 +712,7 @@ func (m *Model) itemList(c *ui.Context, st *mainState, active ui.Reader[bool]) {
 	})
 	ui.Dynamic(func() {
 		es := entries.Get()
+		m.prefetchListTags(es)
 		drag := canDrag.Get()
 		cat := st.curCat.Get()
 		key := strings.TrimSpace(st.filter.Get())

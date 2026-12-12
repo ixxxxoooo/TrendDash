@@ -119,12 +119,12 @@ func Test熔断器(t *testing.T) {
 
 func Test期货覆盖度与补查(t *testing.T) {
 	log := &callLog{}
-	em := &futuresMock{id: ProviderEastmoney, serves: map[string]bool{"113.cum": true, "100.N225": true}, log: log}
+	yahoo := &futuresMock{id: ProviderYahoo, serves: map[string]bool{"113.cum": true, "100.N225": true}, log: log}
 	sina := &futuresMock{id: ProviderSina, serves: map[string]bool{"113.cum": true}, log: log}
-	r := NewRouter([]Provider{sina, em}, DefaultRouterConfig(), time.Now)
+	r := NewRouter([]Provider{sina, yahoo}, DefaultRouterConfig(), time.Now)
 	syms := []Symbol{mustSym(t, "fu113.cum"), mustSym(t, "fu100.N225")}
 	res, err := r.Quotes(context.Background(), syms)
-	if err != nil || res.Provider != ProviderEastmoney || len(res.Value) != 2 {
+	if err != nil || res.Provider != ProviderYahoo || len(res.Value) != 2 {
 		t.Fatal(err, res)
 	}
 	if log.count(ProviderSina) != 0 {

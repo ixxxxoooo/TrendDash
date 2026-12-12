@@ -18,8 +18,8 @@ const (
 	ProviderTradingView ProviderID = "tradingview"
 )
 
-// AllProviders 全部数据源(默认优先级顺序)。
-var AllProviders = []ProviderID{ProviderTencent, ProviderSina, ProviderEastmoney, ProviderYahoo, ProviderTradingView}
+// AllProviders 当前启用的数据源(默认优先级顺序)。
+var AllProviders = []ProviderID{ProviderTencent, ProviderSina, ProviderYahoo, ProviderTradingView}
 
 // DisplayName 界面展示名。
 func (p ProviderID) DisplayName() string {
@@ -86,7 +86,7 @@ type Provider interface {
 	ID() ProviderID
 	Capabilities() map[Capability]bool
 	// CanServe 是否能服务某个具体标的(默认只看能力集)。
-	// 例如新浪只有国内期货分时、东财才有全部外盘,路由据此在发请求前过滤,避免无意义的失败计数污染熔断统计。
+	// 例如新浪只有部分外盘分时、雅虎兜底日韩指数等,路由据此在发请求前过滤,避免无意义的失败计数污染熔断统计。
 	CanServe(c Capability, sym *Symbol) bool
 
 	FetchQuotes(ctx context.Context, symbols []Symbol) ([]Quote, error)

@@ -199,19 +199,19 @@ func (d *DemoRouter) Search(_ context.Context, keyword string) (Routed[[]SearchR
 	return Routed[[]SearchResult]{Value: out, Provider: ProviderTencent}, nil
 }
 
-// SearchFutures 实现 Router:演示路由不含期货搜索。
-func (d *DemoRouter) SearchFutures(context.Context, string) (Routed[[]SearchResult], error) {
-	return Routed[[]SearchResult]{Provider: ProviderEastmoney}, nil
+// SearchFutures 实现 Router:走本地品种目录。
+func (d *DemoRouter) SearchFutures(_ context.Context, keyword string) (Routed[[]SearchResult], error) {
+	return Routed[[]SearchResult]{Value: SearchFuturesCatalog(keyword), Provider: ProviderSina}, nil
 }
 
-// Statuses 实现 Router:四个源,腾讯为主。
+// Statuses 实现 Router:腾讯为主,新浪为辅。
 func (d *DemoRouter) Statuses() []ProviderStatus {
 	now := d.now()
 	return []ProviderStatus{
 		{ID: ProviderTencent, EWMALatency: 62 * time.Millisecond, SuccessRate: 0.998, Breaker: BreakerClosed, LastSuccess: now, TotalRequest: 1204},
 		{ID: ProviderSina, EWMALatency: 118 * time.Millisecond, SuccessRate: 0.97, Breaker: BreakerClosed, LastSuccess: now, TotalRequest: 310},
-		{ID: ProviderEastmoney, EWMALatency: 240 * time.Millisecond, SuccessRate: 0.91, Breaker: BreakerHalfOpen, LastSuccess: now.Add(-time.Minute), LastError: "超时", TotalRequest: 98},
 		{ID: ProviderYahoo, EWMALatency: 410 * time.Millisecond, SuccessRate: 0.0, Breaker: BreakerOpen, LastError: "HTTP 状态异常: 429", TotalRequest: 12},
+		{ID: ProviderTradingView, EWMALatency: 820 * time.Millisecond, SuccessRate: 0.95, Breaker: BreakerClosed, LastSuccess: now, TotalRequest: 44},
 	}
 }
 

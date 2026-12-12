@@ -135,7 +135,7 @@ func (m *Model) searchResults(v *searchVM, groupID func() string, onAdded func(n
 				}
 			}
 			if len(remote) > 0 {
-				sectionLabel("搜索结果(腾讯 / 新浪 / 东财)")
+				sectionLabel("搜索结果(腾讯 / 新浪)")
 				for _, r := range remote {
 					searchRow(r.Name, r.Symbol, false, func() {
 						gid := groupID()

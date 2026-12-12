@@ -14,26 +14,27 @@ type boolFn = func() bool
 
 func never() bool { return false }
 
-// iconBtn 图标按钮:28x28、圆角 7,激活时为强调色柔和底。
+// iconBtn 圆形图标按钮(对齐 prototype .ibtn:not(.glass)):默认透明,悬停/选中圆形淡底。
 func iconBtn(name, tip string, active boolFn, click func()) ui.Element {
 	if active == nil {
 		active = never
 	}
 	return ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(click).Style(
-		s.Width(28), s.Height(28), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
-		s.Background(colChip), s.TextColor(colT1), fadeColors, s.Hover(s.Background(colHover)),
+		s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent), s.TextColor(colT1), fadeColors, s.Hover(s.Background(colHover)),
 		s.When(active, s.Background(colAccentSoft), s.TextColor(colAccent)),
 		s.Cursor(s.CursorPointer), s.NoShrink(true),
 	).Children(func() {
-		ui.Icon(icon(name)).Style(s.Width(14), s.Height(14))
+		ui.Icon(icon(name)).Style(s.Width(15), s.Height(15))
 	})
 }
 
-// plainIconBtn 无底色的小图标按钮(用于页脚齿轮、分组删除等)。
+// plainIconBtn 小号圆形图标按钮(侧栏页脚删除等)。
 func plainIconBtn(name, tip string, size float32, click func()) ui.Element {
 	return ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(click).Style(
-		s.Width(22), s.Height(22), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(colT2), fadeColors, s.Hover(s.Background(colHover)), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.Width(22), s.Height(22), s.Radius(11), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent), s.TextColor(colT2), fadeColors, s.Hover(s.Background(colHover)),
+		s.Cursor(s.CursorPointer), s.NoShrink(true),
 	).Children(func() {
 		ui.Icon(icon(name)).Style(s.Width(size), s.Height(size))
 	})

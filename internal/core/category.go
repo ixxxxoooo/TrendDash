@@ -5,6 +5,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/ixxxxoooo/TrendDash/internal/data"
 )
 
 // 主窗口「分类 → 标的」相关的纯逻辑:分类栏样式、汇总、智能分类、排序。
@@ -65,6 +67,9 @@ const (
 	CatSmartUp     = "smart:up"
 	CatSmartDown   = "smart:down"
 	CatSmartRecent = "smart:recent"
+	CatSmartStock  = "smart:stock"
+	CatSmartETF    = "smart:etf"
+	CatSmartIndex  = "smart:index"
 	// RecentMax 「最近查看」与榜单的长度上限。
 	RecentMax = 10
 	TopN      = 10
@@ -75,16 +80,31 @@ type SmartCategory struct {
 	ID, Name, Icon string
 }
 
-// SmartCategories 智能分类(按展示顺序)。
-var SmartCategories = []SmartCategory{
+// SmartRankCategories 榜单类智能分类(始终展示,可为空)。
+var SmartRankCategories = []SmartCategory{
 	{CatSmartPinned, "已固定", "pin"},
 	{CatSmartUp, "涨幅榜", "bolt"},
 	{CatSmartDown, "跌幅榜", "bolt"},
 	{CatSmartRecent, "最近查看", "clock"},
 }
 
+// SmartTypeCategories 按品种类型的智能分类(无标的时不展示)。
+var SmartTypeCategories = []SmartCategory{
+	{CatSmartStock, "个股", "trend"},
+	{CatSmartETF, "ETF", "box"},
+	{CatSmartIndex, "指数", "chart"},
+}
+
+// SmartCategories 全部智能分类(榜单 + 类型)。
+var SmartCategories = append(append([]SmartCategory{}, SmartRankCategories...), SmartTypeCategories...)
+
 // IsSmartCategory id 是否为智能分类。
 func IsSmartCategory(id string) bool { return strings.HasPrefix(id, "smart:") }
+
+// IsSmartTypeCategory 是否为按品种类型划分的智能分类。
+func IsSmartTypeCategory(id string) bool {
+	return id == CatSmartStock || id == CatSmartETF || id == CatSmartIndex
+}
 
 // KIndicator K 线副图指标。
 type KIndicator string
@@ -251,8 +271,34 @@ func SmartItems(id string, all []WatchItem, pinned, recent []string, pct func(Wa
 			out = out[:TopN]
 		}
 		return out
+	case CatSmartStock:
+		return filterSmartByKind(all, isStockKind)
+	case CatSmartETF:
+		return filterSmartByKind(all, func(k data.Kind) bool { return k == data.KindETF })
+	case CatSmartIndex:
+		return filterSmartByKind(all, func(k data.Kind) bool { return k == data.KindIndex })
 	}
 	return nil
+}
+
+func filterSmartByKind(all []WatchItem, pred func(data.Kind) bool) []WatchItem {
+	var out []WatchItem
+	for _, it := range all {
+		if pred(it.Symbol.Kind()) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// isStockKind A 股个股(不含 ETF / 指数 / 期货)。
+func isStockKind(k data.Kind) bool {
+	switch k {
+	case data.KindMain, data.KindGem, data.KindStar, data.KindBeijing:
+		return true
+	default:
+		return false
+	}
 }
 
 // PushRecent 把 full 放到最近查看列表最前并去重截断。

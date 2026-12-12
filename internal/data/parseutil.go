@@ -33,7 +33,7 @@ func encodeQuery(text string) string {
 	return url.QueryEscape(text)
 }
 
-// parseDouble 将 JSON 数字或字符串转为 float64;东财停牌为 "-"。
+// parseDouble 将 JSON 数字或字符串转为 float64;停牌等服务端常以 "-"。
 func parseDouble(v any) (float64, bool) {
 	if v == nil {
 		return 0, false
@@ -62,6 +62,11 @@ func parseDouble(v any) (float64, bool) {
 	}
 }
 
+func parseDoubleMust(v any) float64 {
+	f, _ := parseDouble(v)
+	return f
+}
+
 // splitLines 按换行或分号拆行情文本行。
 func splitLines(text string) []string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
@@ -81,3 +86,31 @@ func floatPtr(v float64) *float64 { return &v }
 
 // intPtr 返回指向 v 的指针。
 func intPtr(v int) *int { return &v }
+
+// eastmoneyDayNumber 将 YYYY-M-D 转为距公元元年的天数(新浪外盘分时时间轴用)。
+func eastmoneyDayNumber(text string) (int, bool) {
+	parts := strings.Split(text, "-")
+	if len(parts) != 3 {
+		return 0, false
+	}
+	y, e1 := strconv.Atoi(parts[0])
+	mo, e2 := strconv.Atoi(parts[1])
+	d, e3 := strconv.Atoi(parts[2])
+	if e1 != nil || e2 != nil || e3 != nil {
+		return 0, false
+	}
+	if mo <= 2 {
+		y--
+	}
+	era := 0
+	if y >= 0 {
+		era = y / 400
+	} else {
+		era = (y - 399) / 400
+	}
+	yoe := y - era*400
+	mp := (mo + 9) % 12
+	doy := (153*mp+2)/5 + d - 1
+	doe := yoe*365 + yoe/4 - yoe/100 + doy
+	return era*146097 + doe, true
+}

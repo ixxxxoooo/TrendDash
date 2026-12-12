@@ -17,13 +17,14 @@ import (
 // services 聚合所有「市场数据」类后端:全历史 K 线、5 日分时与竞价、快讯、龙虎榜、市场看板。
 // 它们共用同一个 HTTP 客户端;持久化文件都放在 Env.Dir 下(为空则仅内存,用于测试)。
 type services struct {
-	HTTP    data.HTTPClient
-	History *history.Service
-	Auction *intraday.Recorder
-	News    *news.Store
-	Poller  *news.Poller
-	LHB     *lhb.Client
-	Market  *market.Service
+	HTTP         data.HTTPClient
+	History      *history.Service
+	Auction      *intraday.Recorder
+	News         *news.Store
+	NewsFetchers map[news.SourceID]news.Fetcher
+	Poller       *news.Poller
+	LHB          *lhb.Client
+	Market       *market.Service
 }
 
 // errOffline 测试环境默认的 HTTP:任何请求都立即失败,保证用例不碰外网。
@@ -50,6 +51,7 @@ func (m *Model) newServices(env Env) (*services, error) {
 	sv.Auction = intraday.NewRecorder(env.Dir, m.now)
 	sv.LHB = lhb.NewClient(h)
 	sv.Market = market.NewService(h, env.Now)
+	sv.NewsFetchers = news.NewFetchers(h, m.now)
 
 	newsPath := ""
 	if env.Dir != "" {

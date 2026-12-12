@@ -40,6 +40,10 @@ var iconBodies = map[string]string{
 	"clock":      `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`,
 	"bolt":       `<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>`,
 	"doc":        `<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M9.5 12h5M9.5 15.5h5"/>`,
+	"news":       `<path d="M5 5h11v14H7a2 2 0 0 1-2-2zM16 9h3v8a2 2 0 0 1-2 2M8 9h5M8 12h5M8 15h3"/>`,
+	"rank":       `<path d="M5 20v-7h4v7M10 20V5h4v15M15 20v-10h4v10"/>`,
+	"trend":      `<path d="M4 17l5-5 3 3 7-8M15 7h4v4"/>`,
+	"box":        `<path d="m12 3 8.5 4.5v9L12 21l-8.5-4.5v-9zM12 12l8.5-4.5M12 12v9M12 12 3.5 7.5"/>`,
 }
 
 const svgHead = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">`

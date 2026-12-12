@@ -10,7 +10,7 @@ func TestKLineViewClamp(t *testing.T) {
 		want klineView
 	}{
 		{"默认", klineView{Count: 90}, 600, klineView{Count: 90}},
-		{"根数过多封顶 300", klineView{Count: 900}, 600, klineView{Count: 300}},
+		{"根数过多封顶 9000", klineView{Count: 20000}, 600, klineView{Count: 600}},
 		{"根数过少至 20", klineView{Count: 5}, 600, klineView{Count: 20}},
 		{"数据不足时一屏不超过总根数", klineView{Count: 90}, 50, klineView{Count: 50}},
 		{"向前翻到头", klineView{Count: 90, Off: 9999}, 600, klineView{Count: 90, Off: 510}},

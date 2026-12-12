@@ -64,31 +64,3 @@ func Test新浪行情(t *testing.T) {
 		}
 	}
 }
-
-func Test东财行情与停牌(t *testing.T) {
-	req := []Symbol{mustSym(t, "sh600519"), mustSym(t, "sz000001")}
-	q, err := parseEastmoneyQuotes(fixtureBytes(t, "em_quote.json"), req)
-	if err != nil || len(q) != 2 {
-		t.Fatal(err, len(q))
-	}
-	suspend := `{"data":{"diff":[{"f2":"-","f12":"830799","f13":0,"f14":"某北交所","f18":34.28}]}}`
-	q2, err := parseEastmoneyQuotes([]byte(suspend), []Symbol{mustSym(t, "bj830799")})
-	if err != nil || q2[0].Price != 34.28 {
-		t.Fatal(q2, err)
-	}
-}
-
-func Test东财分时(t *testing.T) {
-	sym := mustSym(t, "sh600519")
-	s, err := parseEastmoneyMinute(fixtureBytes(t, "em_trends.json"), sym)
-	if err != nil || s.PrevClose != 1286.0 || len(s.Bars) < 200 {
-		t.Fatal(err, len(s.Bars))
-	}
-}
-
-func Test东财搜索(t *testing.T) {
-	r, err := parseEastmoneySearch(fixtureBytes(t, "em_search.json"))
-	if err != nil || len(r) != 1 || r[0].Pinyin != "GZMT" {
-		t.Fatal(err, r)
-	}
-}

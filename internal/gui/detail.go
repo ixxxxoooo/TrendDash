@@ -1,8 +1,10 @@
 package gui
 
 import (
+	"context"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/ixxxxoooo/TrendDash/internal/chinatime"
 	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
+	"github.com/ixxxxoooo/TrendDash/internal/market"
 )
 
 // 主窗口右侧详情:头部、大字号价格行、统计网格、分时 / K 线图、右侧盘口 / 概览 / 合约信息。
@@ -19,16 +22,20 @@ import (
 
 // chartMode 图表模式。
 const (
-	modeMinute = "minute"
-	modeDay    = "day"
-	modeWeek   = "week"
-	modeMonth  = "month"
+	modeMinute  = "minute"
+	modeMinute5 = "minute5"
+	modeKline5d = "kline_5d"
+	modeDay     = "day"
+	modeWeek    = "week"
+	modeMonth   = "month"
 )
 
 func modePeriod(mode string) (data.KLinePeriod, bool) {
 	switch mode {
 	case string(data.PeriodM5), string(data.PeriodM15), string(data.PeriodM30), string(data.PeriodM60):
 		return data.KLinePeriod(mode), true
+	case modeMinute5, modeKline5d:
+		return "", false
 	case modeDay:
 		return data.PeriodDay, true
 	case modeWeek:
@@ -70,8 +77,13 @@ func (m *Model) detailView(c *ui.Context, full string) {
 	retry := ui.NewSignal(0)
 	minuteSt := ui.NewSignalFunc(core.MinuteState{Loading: true}, anyChanged[core.MinuteState])
 	klineSt := ui.NewSignalFunc(core.KLineState{Loading: true}, anyChanged[core.KLineState])
+	fiveSt := ui.NewSignalFunc(fiveDayState{Loading: true}, anyChanged[fiveDayState])
+	histSt := ui.NewSignal(m.histInitial(sym))
 	hoverBar := ui.NewSignal(-1)
 	view := ui.NewSignal(defaultKLineView(data.KLineVisibleCount)) // K 线视图窗口:一屏几根、向前翻到哪
+	tipLines := ui.NewSignalFunc(tipLinesVM{}, anyChanged[tipLinesVM])
+	tipAt := ui.NewSignal([2]float32{0, 0})
+	tipShow := ui.NewSignal(false)
 
 	// 分时加载器:随标的与重试次数重启。
 	var stopMinute, stopKline func()
@@ -95,41 +107,97 @@ func (m *Model) detailView(c *ui.Context, full string) {
 		})
 	}
 	ui.Watch(func() int { return retry.Get() }, func(_, _ int) { startMinute() })
+	var stopFive func()
+	startFive := func() {
+		if stopFive != nil {
+			stopFive()
+		}
+		fiveSt.Set(fiveDayState{Loading: true})
+		stopFive = m.watchFiveDay(sym, minuteSt, func(st fiveDayState) { m.post(func() { fiveSt.Set(st) }) })
+	}
 	ui.Watch(func() string { return fmt.Sprintf("%s#%d#%s", mode.Get(), retry.Get(), m.PrefsSig.Get().KAdj) }, func(_, _ string) {
-		if p, ok := modePeriod(mode.Peek()); ok {
-			startKline(p)
-		} else if stopKline != nil {
-			stopKline()
-			stopKline = nil
+		switch mode.Peek() {
+		case modeMinute5:
+			if stopKline != nil {
+				stopKline()
+				stopKline = nil
+			}
+			startFive()
+		case modeKline5d:
+			startKline(data.PeriodDay)
+		default:
+			if stopFive != nil {
+				stopFive()
+				stopFive = nil
+			}
+			if p, ok := modePeriod(mode.Peek()); ok {
+				startKline(p)
+			} else if stopKline != nil {
+				stopKline()
+				stopKline = nil
+			}
 		}
 		hoverBar.Set(-1)
 	})
 	// 换周期(分时 / 日K / 周K / 月K)时视图回到默认的最新一屏。
 	ui.Watch(mode.Get, func(_, _ string) { view.Set(defaultKLineView(data.KLineVisibleCount)) })
+	cancelHist := m.watchHistInfo(sym, histSt)
+	flowSt := ui.NewSignal(loadLoading)
+	flowData := ui.NewSignalFunc(market.StockFlow{}, func(a, b market.StockFlow) bool { return reflect.DeepEqual(a, b) })
+	flowRetry := ui.NewSignal(0)
+	breadthSig := ui.NewSignalFunc(breadthVM{st: loadLoading}, func(a, b breadthVM) bool { return reflect.DeepEqual(a, b) })
+	panelCtx, panelCancel := context.WithCancel(context.Background())
 	ui.OnCleanup(func() {
+		cancelHist()
+		panelCancel()
+		m.stopStockTags(sym)
 		if stopMinute != nil {
 			stopMinute()
 		}
 		if stopKline != nil {
 			stopKline()
 		}
+		if stopFive != nil {
+			stopFive()
+		}
 	})
+	m.watchStockFlow(panelCtx, sym, flowSt, flowData, flowRetry)
+	m.watchBreadth(panelCtx, breadthSig)
 
 	// 图表内容:随模式、数据与涨跌色偏好变化。
 	content := ui.NewMemoFunc(func() chartContent {
 		redUp, stealth := m.RedUp.Get(), m.Stealth.Get()
+		prefs := m.PrefsSig.Get()
+		switch mode.Get() {
+		case modeKline5d:
+			st := klineSt.Get()
+			if st.Series == nil || len(st.Series.Bars) == 0 {
+				return nil
+			}
+			return newKlineFiveDayChart(*st.Series, prefs.KInd, redUp, stealth)
+		case modeMinute5:
+			st := fiveSt.Get()
+			if len(st.FD.Days) == 0 {
+				return nil
+			}
+			return newFiveDayMinuteChart(st.FD, prefs.KAuction && hasAuction(sym), redUp, stealth)
+		}
 		if _, isK := modePeriod(mode.Get()); isK {
 			st := klineSt.Get()
 			if st.Series == nil || len(st.Series.Bars) == 0 {
 				return nil
 			}
-			return newKLineChart(*st.Series, view.Get(), m.PrefsSig.Get().KInd, redUp, stealth)
+			return newKLineChart(*st.Series, view.Get(), prefs.KInd, redUp, stealth)
 		}
 		st := minuteSt.Get()
 		if st.Series == nil || len(st.Series.Bars) == 0 {
 			return nil
 		}
-		return &minuteChart{series: *st.Series, redUp: redUp, stealth: stealth}
+		base := &minuteChart{series: *st.Series, redUp: redUp, stealth: stealth}
+		if !prefs.KAuction || !hasAuction(sym) {
+			return base
+		}
+		return m.wrapAuctionMinute(sym, base, q.Get())
 	}, func(a, b chartContent) bool {
 		if a == nil || b == nil {
 			return a == nil && b == nil
@@ -141,12 +209,18 @@ func (m *Model) detailView(c *ui.Context, full string) {
 			return chartOK
 		}
 		var loading, failed bool
-		if _, isK := modePeriod(mode.Get()); isK {
-			st := klineSt.Get()
+		switch mode.Get() {
+		case modeMinute5:
+			st := fiveSt.Get()
 			loading, failed = st.Loading, st.Failed
-		} else {
-			st := minuteSt.Get()
-			loading, failed = st.Loading, st.Failed
+		default:
+			if _, isK := modePeriod(mode.Get()); isK {
+				st := klineSt.Get()
+				loading, failed = st.Loading, st.Failed
+			} else {
+				st := minuteSt.Get()
+				loading, failed = st.Loading, st.Failed
+			}
 		}
 		switch {
 		case failed:
@@ -164,8 +238,10 @@ func (m *Model) detailView(c *ui.Context, full string) {
 	m.detailStats(sym, q)
 	ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Start)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(8)).Children(func() {
-			m.chartHead(sym, q, mode, content, hoverBar, klineSt, view)
-			m.chartArea(sym, mode, content, state, hoverBar, retry, nav)
+			m.chartHead(c, sym, q, mode, content, hoverBar, klineSt, view, histSt)
+			m.histBanner(histSt, sym, mode, c)
+			m.chartArea(sym, mode, content, state, hoverBar, retry, nav, tipLines, tipAt, tipShow)
+			klineTipOverlay(tipLines, tipAt, func() bool { return tipShow.Get() })
 		})
 		ui.Box().Style(s.Width(236), s.NoShrink(true)).Children(func() {
 			switch k := sym.Kind(); {
@@ -178,6 +254,7 @@ func (m *Model) detailView(c *ui.Context, full string) {
 			}
 		})
 	})
+	m.detailBottomPanels(sym, q, flowSt, flowData, flowRetry, breadthSig)
 }
 
 // emptyDetail 未选中任何标的时的占位。
@@ -194,16 +271,18 @@ func (m *Model) detailHeader(c *ui.Context, sym data.Symbol, q *ui.Signal[QuoteV
 	pinned := func() bool { return contains(m.PrefsSig.Get().Pinned, full) }
 	floating := func() bool { return contains(m.PrefsSig.Get().FloatingSymbols, full) }
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Baseline), s.Gap(10)).Children(func() {
-		ui.Text(func() string {
-			if v := q.Get(); v.OK && v.Q.Name != "" {
-				return v.Q.Name
-			}
-			return m.SymbolName(full)
-		}).Style(s.FontSize(22), s.FontWeight(s.Bold), s.SingleLine(true))
-		ui.Text(sym.MarketTag()+" "+sym.DisplayCode()).Style(s.FontSize(13), s.TextColor(colT2), tnum)
-		kindTag(sym.Kind())
-		ui.Spacer()
-		ui.Row().Style(s.Gap(8), s.AlignSelf(s.Center)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(10), s.Align(s.Baseline)).Children(func() {
+			ui.Text(func() string {
+				if v := q.Get(); v.OK && v.Q.Name != "" {
+					return v.Q.Name
+				}
+				return m.SymbolName(full)
+			}).Style(s.FontSize(22), s.FontWeight(s.Bold), s.SingleLine(true), s.NoShrink(true))
+			ui.Text(sym.MarketTag()+" "+sym.DisplayCode()).Style(s.FontSize(13), s.TextColor(colT2), tnum, s.NoShrink(true))
+			kindTag(sym.Kind())
+			m.detailInlineTags(sym)
+		})
+		ui.Row().Style(s.Gap(8), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
 			iconBtn("pin", "固定到菜单栏显示", pinned, func() {
 				if m.TogglePinned(full) {
 					c.Toast(fmt.Sprintf("已固定「%s」到菜单栏(最多 %d 只)", m.SymbolName(full), core.MaxPinned))
@@ -296,7 +375,7 @@ func (m *Model) detailStats(sym data.Symbol, q *ui.Signal[QuoteVM]) {
 				}
 			}
 			plain := func() s.Color { return colT1 }
-			cell := func(title string, txt func() string, col func() s.Color) { statCell(title, txt, col) }
+			cell := func(title string, txt func() string, col func() s.Color) { statHintCell(title, txt, col) }
 			if !k.ok {
 				for _, t := range []string{"今开", prevTitle, "最高", "最低"} {
 					cell(t, func() string { return "--" }, plain)
@@ -334,6 +413,23 @@ func (m *Model) detailStats(sym data.Symbol, q *ui.Signal[QuoteVM]) {
 			if k.amp {
 				cell("振幅", m.quoteText(q, fAmp), plain)
 			}
+			if tagEligible(sym) && k.ok {
+				limit := func(up bool) func() string {
+					return func() string {
+						v := q.Get().Q
+						if v.PrevClose <= 0 {
+							return "--"
+						}
+						hi, lo := tagLimitPrices(v.PrevClose, tagLimitRatio(sym, v.Name))
+						if up {
+							return fmtPrice(hi, v.Decimals())
+						}
+						return fmtPrice(lo, v.Decimals())
+					}
+				}
+				cell("涨停价", limit(true), func() s.Color { return m.UpColor.Get() })
+				cell("跌停价", limit(false), func() s.Color { return m.DownColor.Get() })
+			}
 		})
 	})
 }
@@ -352,16 +448,16 @@ func volumeText(q data.Quote) string {
 	return fmt.Sprintf("%.0f股", q.Volume)
 }
 
-// statCell 单个统计格:card 底、圆角 10,标题 11 灰、数值 15 加粗等宽。
-func statCell(title string, txt func() string, col func() s.Color) {
+// statHintCell 统计格;标题可悬停查看指标说明(见 tags.HintFor)。
+func statHintCell(title string, txt func() string, col func() s.Color) {
 	ui.Column().Style(s.Background(colCard), s.Radius(10), s.PaddingX(12), s.PaddingY(8), s.Gap(2), s.MinWidth(0)).Children(func() {
-		ui.Text(title).Style(s.FontSize(11), s.TextColor(colT2))
+		hintLabel(title, title)
 		ui.Text(txt).Style(s.FontSize(15), s.FontWeight(s.Semibold), tnum, s.NoWrap(true), s.TextColor(col))
 	})
 }
 
 // chartHead 图表头:模式分段控件、K 线悬停信息栏或提示、右侧图例。
-func (m *Model) chartHead(sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signal[string], content chartSource, hoverBar *ui.Signal[int], klineSt *ui.Signal[core.KLineState], view *ui.Signal[klineView]) {
+func (m *Model) chartHead(_ *ui.Context, sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signal[string], content chartSource, hoverBar *ui.Signal[int], klineSt *ui.Signal[core.KLineState], view *ui.Signal[klineView], hist *ui.Signal[histUIState]) {
 	prevTitle := "昨收"
 	if sym.Kind() == data.KindFuture {
 		prevTitle = "昨结"
@@ -369,14 +465,32 @@ func (m *Model) chartHead(sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signa
 	isK := func() bool { _, ok := modePeriod(mode.Get()); return ok }
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 		opts := []segOpt{{modeMinute, "分时"}}
+		if hasAuction(sym) {
+			opts = append(opts, segOpt{modeMinute5, "5日"})
+		}
 		if data.SupportsMinuteKLine(sym) { // 期货 / 全球指数暂无分钟 K 线,不显示这些周期
 			for _, p := range []data.KLinePeriod{data.PeriodM5, data.PeriodM15, data.PeriodM30, data.PeriodM60} {
 				opts = append(opts, segOpt{string(p), p.Title()})
 			}
 		}
+		if hasAuction(sym) {
+			opts = append(opts, segOpt{modeKline5d, "5日K"})
+		}
 		opts = append(opts, segOpt{modeDay, "日K"}, segOpt{modeWeek, "周K"}, segOpt{modeMonth, "月K"})
 		segmentedPad(opts, mode.Get, mode.Set, 8)
 		ui.Show(isK, func() { m.klineControls(klineSt, view) })
+		ui.Show(func() bool { return !isK() && hasAuction(sym) }, func() {
+			chip("竞价", func() bool { return m.PrefsSig.Get().KAuction }, func() {
+				m.UpdatePrefs(func(d *core.PrefsData) { d.KAuction = !d.KAuction })
+			})
+		})
+		ui.Show(isK, func() {
+			ui.DynamicOn(mode.Get, func(md string) {
+				if p, ok := modePeriod(md); ok && !p.IsMinute() {
+					m.histBadgeRow(sym, p, hist)
+				}
+			})
+		})
 		ui.Spacer()
 		ui.Show(func() bool { return !isK() }, func() {
 			legend(func() s.Color { return m.trendColorOr(q.Get().trend(fPrice), m.UpColor.Get()) }, "分时")
@@ -384,9 +498,21 @@ func (m *Model) chartHead(sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signa
 			legend(colT2, prevTitle)
 		})
 	})
-	ui.Show(isK, func() { m.klineOptions(sym, mode, klineSt, hoverBar, view) })
-	ui.Show(func() bool { return isK() && hoverBar.Get() >= 0 || isK() && klineSt.Get().Series != nil }, func() {
-		m.klineInfoBar(klineSt, hoverBar, view)
+	ui.Show(func() bool {
+		if mode.Get() == modeKline5d {
+			return true
+		}
+		_, ok := modePeriod(mode.Get())
+		return ok
+	}, func() { m.klineOptions(sym, mode, klineSt, hoverBar, view) })
+	ui.Show(func() bool {
+		if mode.Get() == modeKline5d {
+			return klineSt.Get().Series != nil
+		}
+		_, ok := modePeriod(mode.Get())
+		return ok && klineSt.Get().Series != nil
+	}, func() {
+		m.klineRangeBar(klineSt, hoverBar, view)
 	})
 }
 
@@ -418,9 +544,9 @@ func legend(col any, title any) {
 	})
 }
 
-// klineInfoBar 光标所在(默认最新)一根 K 线的开高低收、幅度与均线。
-func (m *Model) klineInfoBar(klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signal[int], view *ui.Signal[klineView]) {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.FontSize(10.5), tnum, s.PaddingLeft(4), s.Align(s.Center)).Children(func() {
+// klineRangeBar 可见 K 线区间的日期范围与根数(开高低收改由悬浮窗展示)。
+func (m *Model) klineRangeBar(klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signal[int], view *ui.Signal[klineView]) {
+	ui.Row().Style(s.Width(s.Fill), s.FontSize(10.5), tnum, s.PaddingLeft(4), s.Align(s.Center)).Children(func() {
 		ui.Dynamic(func() {
 			st := klineSt.Get()
 			if st.Series == nil || len(st.Series.Bars) == 0 {
@@ -429,58 +555,40 @@ func (m *Model) klineInfoBar(klineSt *ui.Signal[core.KLineState], hoverBar *ui.S
 			se := *st.Series
 			n := len(se.Bars)
 			start, end := view.Get().window(n)
-			i := hoverBar.Get()
-			if i < 0 {
-				i = end - start - 1
-			}
-			i = min(max(i, 0), end-start-1)
-			idx := start + i
-			bar := se.Bars[idx]
-			prev := bar.Open
-			if idx > 0 {
-				prev = se.Bars[idx-1].Close
-			}
-			change := bar.Close - prev
-			col := m.trendColor(trendOfDiff(change, 1e-9))
-			d := se.Decimals
-			if d <= 0 {
-				d = se.Symbol.Kind().Decimals()
-			}
-			ui.Text(bar.Date).Style(s.TextColor(colT2))
-			kv := func(k, v string) {
-				ui.Row().Style(s.Gap(3)).Children(func() {
-					ui.Text(k).Style(s.TextColor(colT2))
-					ui.Text(v).Style(s.TextColor(col))
-				})
-			}
-			kv("开", fmtPrice(bar.Open, d))
-			kv("高", fmtPrice(bar.High, d))
-			kv("低", fmtPrice(bar.Low, d))
-			kv("收", fmtPrice(bar.Close, d))
-			if prev > 0 {
-				kv("幅", fmtPercent(change/prev*100))
-			}
-			ui.Spacer()
-			// 可见区的日期范围、根数,以及距最新还有多少根:翻到历史里时一眼能看出来。
-			ui.Text(klineRangeText(se, start, end)).Style(s.TextColor(colT2), s.NoWrap(true), s.FontSize(10))
+			_ = hoverBar.Get()
+			ui.Text(klineRangeText(se, start, end)).Style(s.TextColor(colT2), s.NoWrap(true))
 		})
 	})
 }
 
 // chartArea 图表区:画布 + 加载 / 失败 / 无数据覆盖层。
-func (m *Model) chartArea(sym data.Symbol, mode *ui.Signal[string], content chartSource, state *ui.Memo[chartState], hoverBar, retry *ui.Signal[int], nav *chartNav) {
+func (m *Model) chartArea(sym data.Symbol, mode *ui.Signal[string], content chartSource, state *ui.Memo[chartState], hoverBar, retry *ui.Signal[int], nav *chartNav,
+	tipLines *ui.Signal[tipLinesVM], tipAt *ui.Signal[[2]float32], tipShow *ui.Signal[bool]) {
 	holder := ui.NewSignalFunc(chartContent(nil), func(a, b chartContent) bool { return false })
 	ui.Watch(func() chartContent { return content.Get() }, func(c, _ chartContent) { holder.Set(c) })
 	ui.Box().Style(s.Width(s.Fill), s.Height(330), s.Position(s.Relative)).Children(func() {
 		m.chartHost(holder, 330, func(idx int, ok bool) {
-			if _, isK := modePeriod(mode.Peek()); isK {
+			isK := mode.Peek() == modeKline5d
+			if !isK {
+				_, isK = modePeriod(mode.Peek())
+			}
+			if isK {
 				if ok {
 					hoverBar.Set(idx)
 				} else {
 					hoverBar.Set(-1)
 				}
 			}
-		}, nav)
+		}, nav, func(x, y float32, _ int, ok bool, lines []tipLine) {
+			tipShow.Set(ok && len(lines) > 0)
+			if ok && len(lines) > 0 {
+				tipLines.Set(tipLinesVM{Lines: lines})
+				// 预估宽高用于靠边翻转
+				tw, th := float32(220), float32(28*float32(len(lines)))
+				px, py := placeTipBox(x, y, tw, th, 800, 330)
+				tipAt.Set([2]float32{px, py})
+			}
+		})
 		ui.Show(func() bool { return state.Get() != chartOK }, func() {
 			ui.Column().Style(
 				s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill),
@@ -568,7 +676,7 @@ func (m *Model) orderBook(sym data.Symbol, q *ui.Signal[QuoteVM]) {
 					case !v.OK:
 						return "等待行情…"
 					case v.Q.Source == data.ProviderEastmoney:
-						return "当前数据源(东财)不含五档\n待腾讯/新浪恢复后自动显示"
+						return "当前行情源不含五档\n请切换到腾讯或新浪数据源"
 					}
 					return "暂无盘口数据"
 				}).Style(s.FontSize(11), s.TextColor(colT2), s.TextAlign(s.Center))
@@ -712,7 +820,7 @@ func (m *Model) indexInfo(sym data.Symbol, q *ui.Signal[QuoteVM], st *ui.Signal[
 		})
 		hairlineSpaced()
 		ui.Text("数据源").Style(s.FontSize(11), s.TextColor(colT2))
-		ui.Text(map[bool]string{true: "东财 · 新浪 · 腾讯 · 雅虎", false: "腾讯 · 新浪 · 东财"}[sym.IsFuture()]).Style(s.FontSize(12), s.FontWeight(s.Medium))
+		ui.Text(map[bool]string{true: "新浪 · 腾讯 · 雅虎", false: "腾讯 · 新浪"}[sym.IsFuture()]).Style(s.FontSize(12), s.FontWeight(s.Medium))
 		ui.Text("指数没有五档盘口;涨跌幅按前收盘价计算,没有数据的字段已隐藏。").Style(s.FontSize(10.5), s.TextColor(colT3), s.MarginTop(6))
 	})
 }
@@ -919,5 +1027,19 @@ func (m *Model) klineControls(klineSt *ui.Signal[core.KLineState], view *ui.Sign
 		textBtn("回到最新", btnOpt{kind: btnPlain, small: true, disabled: func() bool {
 			return view.Get().isDefault(data.KLineVisibleCount)
 		}}, func() { view.Set(defaultKLineView(data.KLineVisibleCount)) })
+		n := func() int {
+			if st := klineSt.Peek(); st.Series != nil {
+				return len(st.Series.Bars)
+			}
+			return 0
+		}
+		textBtn("全部", btnOpt{kind: btnPlain, small: true, disabled: func() bool {
+			return n() == 0 || view.Get().Off == 0 && view.Get().Count >= n()
+		}}, func() {
+			nn := n()
+			if nn > 0 {
+				view.Set(klineView{Count: nn, Off: 0}.clamp(nn))
+			}
+		})
 	})
 }

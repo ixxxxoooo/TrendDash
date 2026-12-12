@@ -88,16 +88,6 @@ func (g *group) optional(cond func() bool, fn func()) {
 	})
 }
 
-// section 一个设置分区:灰色小标题 + 圆角卡片。返回元素以便「快速跳转」滚动到它。
-func section(title string, build func(g *group)) ui.Element {
-	return ui.Column().Style(s.Width(s.Fill), s.MarginTop(20)).Children(func() {
-		ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colT2), s.MarginLeft(12), s.MarginBottom(6))
-		ui.Column().Style(s.Width(s.Fill), s.Background(colCard), s.Radius(12), s.Overflow(s.Clip)).Children(func() {
-			build(&group{})
-		})
-	})
-}
-
 // prefToggle 绑定到某个布尔偏好的开关。
 func (m *Model) prefToggle(label string, get func(core.PrefsData) bool, set func(*core.PrefsData, bool)) func() {
 	return func() {
@@ -116,71 +106,16 @@ func (m *Model) prefSeg(opts []segOpt, get func(core.PrefsData) string, set func
 	}
 }
 
-// settingsView 设置页。
-func (m *Model) settingsView(c *ui.Context) {
-	secs := map[string]ui.Element{}
-	jump := func(id string) {
-		if el, ok := secs[id]; ok {
-			el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
-		}
-	}
-	// 进入设置页就让数据源状态立即可见(之后每秒由 Tick 刷新)。
-	ui.Watch(func() bool { return m.Router != nil }, func(ok, _ bool) {
-		if ok {
-			m.Providers.Set(m.Router.Statuses())
-		}
-	})
-	// 其它窗口请求「打开设置并跳到某分区」。
-	ui.Watch(m.SettingsJump.Get, func(id, _ string) {
-		if id == "" {
-			return
-		}
-		c.After(60*time.Millisecond, func() { jump(id); m.SettingsJump.Set("") })
-	})
-	importPlan := ui.NewSignal[*importPlan](nil)
-	importOpen := ui.NewSignal(false)
-	ui.Watch(importOpen.Get, func(on, _ bool) {
-		if !on {
-			importPlan.Set(nil)
-		}
-	})
-
-	jumps := []segOpt{{"refresh", "刷新"}, {"look", "外观"}, {"menubar", "菜单栏"}, {"float", "悬浮窗"}, {"main", "主窗口"}, {"alert", "提醒"}, {"cal", "交易日历"}, {"general", "通用"},
-		{"src", "数据源"}, {"backup", "备份"}, {"update", "更新"}, {"about", "关于"}}
-
-	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(760), s.AlignSelf(s.Center), s.PaddingX(24), s.PaddingBottom(32)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Position(s.Sticky), s.Top(0), s.PaddingTop(10), s.PaddingBottom(8), s.Gap(6),
-			s.Wrap(true), s.Background(colWin)).Children(func() {
-			for _, j := range jumps {
-				chip(j.Title, nil, func() { jump(j.Value) })
-			}
-		})
-		secs["refresh"] = m.secRefresh()
-		secs["look"] = m.secLook()
-		secs["menubar"] = m.secMenubar()
-		secs["float"] = m.secFloat(c)
-		secs["main"] = m.secMain()
-		secs["alert"] = m.secAlert()
-		secs["cal"] = m.secCalendar()
-		secs["general"] = m.secGeneral(c)
-		secs["src"] = m.secSource()
-		secs["backup"] = m.secBackup(c, importPlan, importOpen)
-		secs["update"] = m.secUpdate()
-		secs["about"] = m.secAbout()
-	})
-	m.importDialog(c, importPlan, importOpen)
-}
-
 // ---------- 各分区 ----------
 
-func (m *Model) secRefresh() ui.Element {
-	return section("刷新", func(g *group) {
-		g.frm("交易时段刷新间隔",
+func (m *Model) secRefresh(ss *settingsSearch) ui.Element {
+	return settingsSection(ss, "refresh", "刷新", func(sg *searchGroup) {
+		sg.frm("交易时段刷新间隔",
 			"交易时间(9:15–11:30、13:00–15:05)按此间隔刷新;午休每 1 分钟;盘后与夜间不后台轮询,仅在打开界面时请求一次。系统睡眠、锁屏、屏保时自动暂停。",
 			m.prefSeg([]segOpt{{"3", "3 秒"}, {"5", "5 秒"}, {"10", "10 秒"}},
 				func(p core.PrefsData) string { return strconv.Itoa(p.RefreshInterval) },
 				func(p *core.PrefsData, v string) { p.RefreshInterval, _ = strconv.Atoi(v) }))
-		g.frm("当前状态", nil, func() {
+		sg.frm("当前状态", nil, func() {
 			ui.Text(func() string {
 				st := m.StatusSig.Get()
 				return fmt.Sprintf("%s · %s", intervalText(st.IntervalLabel), m.updatedText())
@@ -189,17 +124,17 @@ func (m *Model) secRefresh() ui.Element {
 	})
 }
 
-func (m *Model) secLook() ui.Element {
-	return section("外观", func(g *group) {
-		g.frm("红涨绿跌(A 股习惯)", func() string {
+func (m *Model) secLook(ss *settingsSearch) ui.Element {
+	return settingsSection(ss, "look", "外观", func(sg *searchGroup) {
+		sg.frm("红涨绿跌(A 股习惯)", func() string {
 			if m.RedUp.Get() {
 				return "上涨显示红色,下跌显示绿色"
 			}
 			return "已反转:上涨显示绿色,下跌显示红色"
 		}, m.prefToggle("红涨绿跌", func(p core.PrefsData) bool { return p.RedUp }, func(p *core.PrefsData, v bool) { p.RedUp = v }))
-		g.frm("摸鱼模式(⌥⌘M 一键切换)", "涨跌色降为低饱和灰调、关闭价格变动闪色,整体不再醒目;红涨绿跌的方向习惯保持不变。",
+		sg.frm("摸鱼模式(⌥⌘M 一键切换)", "涨跌色降为低饱和灰调、关闭价格变动闪色,整体不再醒目;红涨绿跌的方向习惯保持不变。",
 			m.prefToggle("摸鱼模式", func(p core.PrefsData) bool { return p.Stealth }, func(p *core.PrefsData, v bool) { p.Stealth = v }))
-		g.frm("外观主题", "默认跟随系统外观,也可手动指定",
+		sg.frm("外观主题", "默认跟随系统外观,也可手动指定",
 			m.prefSeg([]segOpt{{"", "跟随系统"}, {"light", "浅色"}, {"dark", "深色"}},
 				func(p core.PrefsData) string { return p.Appearance },
 				func(p *core.PrefsData, v string) { p.Appearance = v }))
@@ -227,7 +162,7 @@ func (m *Model) pinnedChips(list func(core.PrefsData) []string, remove func(full
 	}
 }
 
-func (m *Model) secMenubar() ui.Element {
+func (m *Model) secMenubar(ss *settingsSearch) ui.Element {
 	cfg := m.PrefsSig.Get
 	// 文字模式:有菜单栏标的且显示内容不是「仅图标」。此时不显示任何图标。
 	isText := func() bool { c := cfg(); return len(c.Pinned) > 0 && c.TrayContent != core.TrayContentIcon }
@@ -235,9 +170,9 @@ func (m *Model) secMenubar() ui.Element {
 		c := cfg()
 		return len(c.Pinned) > 0 && (c.TrayContent == core.TrayContentSymbol || (c.TrayContent == core.TrayContentIcon && c.TrayIconTint))
 	}
-	return section("菜单栏", func(g *group) {
-		g.frm("预览", "与菜单栏实时一致", m.trayPreview)
-		g.frm("显示内容", func() string {
+	return settingsSection(ss, "menubar", "菜单栏", func(sg *searchGroup) {
+		sg.frm("预览", "与菜单栏实时一致", m.trayPreview)
+		sg.frm("显示内容", func() string {
 			c := cfg()
 			switch {
 			case len(c.Pinned) == 0:
@@ -253,26 +188,26 @@ func (m *Model) secMenubar() ui.Element {
 		}, m.prefSeg([]segOpt{{"symbol", "指定标的"}, {"rotate", "轮播"}, {"icon", "仅图标"}},
 			func(p core.PrefsData) string { return string(p.TrayContent) },
 			func(p *core.PrefsData, v string) { p.TrayContent = core.TrayContent(v) }))
-		g.frmWhen(needSymbol, func() string {
+		sg.frmWhen(needSymbol, func() string {
 			if cfg().TrayContent == core.TrayContentIcon {
 				return "着色依据"
 			}
 			return "显示哪一只"
 		}, "只能从下面的「菜单栏标的」里选", m.traySymbolPicker)
-		g.frmWhen(isText, "显示信息", nil, m.prefSeg(
+		sg.frmWhen(isText, "显示信息", nil, m.prefSeg(
 			[]segOpt{{"price_pct", "价格 + 涨跌幅"}, {"price", "价格"}, {"pct", "涨跌幅"}, {"chg_pct", "涨跌额 + 涨跌幅"}},
 			func(p core.PrefsData) string { return string(p.TrayMetric) },
 			func(p *core.PrefsData, v string) { p.TrayMetric = core.TrayMetric(v) }))
-		g.frmWhen(isText, "名称标识", nil, m.prefSeg([]segOpt{{"name", "名称"}, {"code", "代码"}, {"none", "不显示"}},
+		sg.frmWhen(isText, "名称标识", nil, m.prefSeg([]segOpt{{"name", "名称"}, {"code", "代码"}, {"none", "不显示"}},
 			func(p core.PrefsData) string { return string(p.MenuBarLabel) },
 			func(p *core.PrefsData, v string) { p.MenuBarLabel = core.LabelMode(v) }))
-		g.frmWhen(isText, "涨跌箭头 ▲▼", "文字已按涨跌着色;再叠一个箭头,不依赖颜色也能看出方向(色盲友好)",
+		sg.frmWhen(isText, "涨跌箭头 ▲▼", "文字已按涨跌着色;再叠一个箭头,不依赖颜色也能看出方向(色盲友好)",
 			m.prefToggle("涨跌箭头", func(p core.PrefsData) bool { return p.TrayArrow }, func(p *core.PrefsData, v bool) { p.TrayArrow = v }))
-		g.frmWhen(func() bool { return !isText() }, "图标随涨跌着色", "开:图标按所选标的涨跌显示红 / 绿;关:跟随系统菜单栏的黑 / 白",
+		sg.frmWhen(func() bool { return !isText() }, "图标随涨跌着色", "开:图标按所选标的涨跌显示红 / 绿;关:跟随系统菜单栏的黑 / 白",
 			m.prefToggle("图标随涨跌着色", func(p core.PrefsData) bool { return p.TrayIconTint }, func(p *core.PrefsData, v bool) { p.TrayIconTint = v }))
-		g.frm(fmt.Sprintf("菜单栏标的(最多 %d 只)", core.MaxPinned), "轮播与「指定标的」都从这里选;在任意标的上点图钉即可加入",
+		sg.frm(fmt.Sprintf("菜单栏标的(最多 %d 只)", core.MaxPinned), "轮播与「指定标的」都从这里选;在任意标的上点图钉即可加入",
 			m.pinnedChips(func(p core.PrefsData) []string { return p.Pinned }, func(full string) { m.TogglePinned(full) }))
-		g.frm("Popover 极简模式(仅名称与涨跌幅)", nil,
+		sg.frm("Popover 极简模式(仅名称与涨跌幅)", nil,
 			m.prefToggle("Popover 极简模式", func(p core.PrefsData) bool { return p.PopoverMinimal }, func(p *core.PrefsData, v bool) { p.PopoverMinimal = v }))
 	})
 }
@@ -332,7 +267,7 @@ func (m *Model) trayPreview() {
 	})
 }
 
-func (m *Model) secFloat(c *ui.Context) ui.Element {
+func (m *Model) secFloat(c *ui.Context, ss *settingsSearch) ui.Element {
 	// 不透明度滑块:拖动时本地即时跟随,停手 200ms 后再写入偏好(避免拖动期间频繁落盘)。
 	opacity := ui.NewSignal(m.PrefsSig.Peek().FloatingOpacity * 100)
 	var cancel func()
@@ -344,30 +279,30 @@ func (m *Model) secFloat(c *ui.Context) ui.Element {
 			m.UpdatePrefs(func(p *core.PrefsData) { p.FloatingOpacity = v / 100 })
 		})
 	})
-	return section("悬浮迷你窗", func(g *group) {
-		g.frm("显示悬浮窗", nil, m.prefToggle("显示悬浮窗", func(p core.PrefsData) bool { return p.FloatingVisible }, func(p *core.PrefsData, v bool) { p.FloatingVisible = v }))
-		g.frm("形态", nil, m.prefSeg([]segOpt{{"capsule", "胶囊"}, {"list", "迷你列表"}, {"card", "卡片"}},
+	return settingsSection(ss, "float", "悬浮迷你窗", func(sg *searchGroup) {
+		sg.frm("显示悬浮窗", nil, m.prefToggle("显示悬浮窗", func(p core.PrefsData) bool { return p.FloatingVisible }, func(p *core.PrefsData, v bool) { p.FloatingVisible = v }))
+		sg.frm("形态", nil, m.prefSeg([]segOpt{{"capsule", "胶囊"}, {"list", "迷你列表"}, {"card", "卡片"}},
 			func(p core.PrefsData) string { return string(p.FloatingStyle) },
 			func(p *core.PrefsData, v string) { p.FloatingStyle = core.FloatingStyle(v) }))
-		g.frm("背景不透明度", nil, func() {
+		sg.frm("背景不透明度", nil, func() {
 			ui.Slider(opacity, 30, 100).Label("背景不透明度").Style(s.Width(200))
 			ui.Text(func() string { return fmt.Sprintf("%d%%", int(opacity.Get()+.5)) }).Style(s.Width(40), s.FontSize(12), s.TextColor(colT2), tnum, s.TextAlign(s.End))
 		})
-		g.frm("鼠标移出后淡化", nil, m.prefToggle("鼠标移出后淡化", func(p core.PrefsData) bool { return p.FloatingFade }, func(p *core.PrefsData, v bool) { p.FloatingFade = v }))
-		g.frm("穿透锁定(点击穿过悬浮窗,⌥⌘L 解除)", nil,
+		sg.frm("鼠标移出后淡化", nil, m.prefToggle("鼠标移出后淡化", func(p core.PrefsData) bool { return p.FloatingFade }, func(p *core.PrefsData, v bool) { p.FloatingFade = v }))
+		sg.frm("穿透锁定(点击穿过悬浮窗,⌥⌘L 解除)", nil,
 			m.prefToggle("穿透锁定", func(p core.PrefsData) bool { return p.FloatingClickThrough }, func(p *core.PrefsData, v bool) { p.FloatingClickThrough = v }))
-		g.frm("悬浮窗监控的标的", "为空则取当前分组前 6 只",
+		sg.frm("悬浮窗监控的标的", "为空则取当前分组前 6 只",
 			m.pinnedChips(func(p core.PrefsData) []string { return p.FloatingSymbols }, func(full string) { m.ToggleFloating(full) }))
 	})
 }
 
-func (m *Model) secGeneral(c *ui.Context) ui.Element {
+func (m *Model) secGeneral(c *ui.Context, ss *settingsSearch) ui.Element {
 	keys := [][2]string{
 		{"⌥⌘F", "显示 / 隐藏悬浮窗"}, {"⌥⌘L", "悬浮窗穿透锁定开关"}, {"⌥⌘H", "老板键:一键隐藏 / 恢复所有窗口"},
 		{"⌥⌘M", "摸鱼模式开关"}, {"⌘,", "打开偏好设置(应用内任意窗口)"},
 	}
-	return section("通用", func(g *group) {
-		g.frm("开机自启", "通过系统登录项注册", func() {
+	return settingsSection(ss, "general", "通用", func(sg *searchGroup) {
+		sg.frm("开机自启", "通过系统登录项注册", func() {
 			switchBtn("开机自启", func() bool { return m.PrefsSig.Get().LaunchAtLogin }, func(on bool) {
 				if m.Hooks.SetLaunchAtLogin != nil {
 					if err := m.Hooks.SetLaunchAtLogin(on); err != nil {
@@ -378,7 +313,7 @@ func (m *Model) secGeneral(c *ui.Context) ui.Element {
 				m.UpdatePrefs(func(p *core.PrefsData) { p.LaunchAtLogin = on })
 			})
 		})
-		g.frm("全局快捷键", nil, func() {
+		sg.frm("全局快捷键", nil, func() {
 			ui.Column().Style(s.Align(s.End), s.Gap(4)).Children(func() {
 				for _, k := range keys {
 					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.FontSize(12), s.TextColor(colT2)).Children(func() {
@@ -408,9 +343,9 @@ func pill(text string, warn bool) {
 		s.TextColor(map[bool]s.Color{true: colDanger, false: colAccent}[warn]))
 }
 
-func (m *Model) secSource() ui.Element {
-	return section("行情数据源(高可用)", func(g *group) {
-		g.block(func() {
+func (m *Model) secSource(ss *settingsSearch) ui.Element {
+	return settingsSection(ss, "src", "行情数据源(高可用)", func(sg *searchGroup) {
+		sg.block(func() {
 			ui.Dynamic(func() {
 				list := m.Providers.Get()
 				cur := m.StatusSig.Get().ActiveSource
@@ -425,7 +360,7 @@ func (m *Model) secSource() ui.Element {
 				}
 			})
 		})
-		g.frm(nil, "腾讯、新浪、东财、雅虎按延迟与成功率自动排序,各自覆盖的品种不同;主源失败/超时会自动切换并对冲请求;连续失败 3 次熔断 30 秒后探测恢复。数据来自公开接口,可能存在延迟,仅供个人参考,不构成投资建议。", nil)
+		sg.frm(nil, "腾讯、新浪是主力行情源(雅虎 / TradingView 作外盘 K 线兜底);同花顺用于历史 K 线、快讯与龙虎榜等补充能力。按延迟与成功率自动排序;主源失败/超时会自动切换并对冲请求;连续失败 3 次熔断 30 秒后探测恢复。数据来自公开接口,可能存在延迟,仅供个人参考,不构成投资建议。", nil)
 	})
 }
 
@@ -453,9 +388,9 @@ func (m *Model) providerRow(p data.ProviderStatus, current bool) {
 	})
 }
 
-func (m *Model) secBackup(c *ui.Context, plan *ui.Signal[*importPlan], open *ui.Signal[bool]) ui.Element {
-	return section("备份与迁移", func(g *group) {
-		g.frm("自选分组、条目顺序与偏好设置", nil, func() {
+func (m *Model) secBackup(c *ui.Context, ss *settingsSearch, plan *ui.Signal[*importPlan], open *ui.Signal[bool]) ui.Element {
+	return settingsSection(ss, "backup", "备份与迁移", func(sg *searchGroup) {
+		sg.frm("自选分组、条目顺序与偏好设置", nil, func() {
 			textBtn("导出…", btnOpt{}, func() {
 				if m.Hooks.PickSavePath == nil {
 					return
@@ -485,7 +420,7 @@ func (m *Model) secBackup(c *ui.Context, plan *ui.Signal[*importPlan], open *ui.
 				})
 			})
 		})
-		g.optional(func() bool { return m.BackupMsg.Get().Text != "" }, func() {
+		sg.optional(func() bool { return m.BackupMsg.Get().Text != "" }, func() {
 			ui.Text(func() string { return m.BackupMsg.Get().Text }).Style(s.FontSize(12.5), s.TextColor(func() s.Color {
 				if m.BackupMsg.Get().Err {
 					return colDanger
@@ -493,7 +428,7 @@ func (m *Model) secBackup(c *ui.Context, plan *ui.Signal[*importPlan], open *ui.
 				return colOk
 			}))
 		})
-		g.frm(nil, "换机器时:在旧机器点「导出」得到一个 .json 文件,拷到新机器后点「导入」,选择「合并」或「替换」即可。备份不含窗口位置、开机自启与更新状态。", nil)
+		sg.frm(nil, "换机器时:在旧机器点「导出」得到一个 .json 文件,拷到新机器后点「导入」,选择「合并」或「替换」即可。备份不含窗口位置、开机自启与更新状态。", nil)
 	})
 }
 
@@ -568,15 +503,15 @@ func (m *Model) importDialog(c *ui.Context, plan *ui.Signal[*importPlan], open *
 
 // ---------- 软件更新 ----------
 
-func (m *Model) secUpdate() ui.Element {
-	return section("软件更新", func(g *group) {
-		g.frm("当前版本", nil, func() { ui.Text(m.Version).Style(s.FontSize(12), s.TextColor(colT2), tnum) })
-		g.frm("自动检查更新", "启动后与每 6 小时检查 GitHub 最新正式版",
+func (m *Model) secUpdate(ss *settingsSearch) ui.Element {
+	return settingsSection(ss, "update", "软件更新", func(sg *searchGroup) {
+		sg.frm("当前版本", nil, func() { ui.Text(m.Version).Style(s.FontSize(12), s.TextColor(colT2), tnum) })
+		sg.frm("自动检查更新", "启动后与每 6 小时检查 GitHub 最新正式版",
 			m.prefToggle("自动检查更新", func(p core.PrefsData) bool { return p.AutoCheckUpdates }, func(p *core.PrefsData, v bool) { p.AutoCheckUpdates = v }))
 		ui.DynamicOn(func() UpdatePhase { return m.Update.Get().Phase }, func(ph UpdatePhase) {
-			m.updateRows(g, ph)
+			m.updateRows(sg.g, ph)
 		})
-		g.frm(nil, "更新包来自项目的 GitHub Release,下载后校验签名,通过后替换当前应用并自动重启。", nil)
+		sg.frm(nil, "更新包来自项目的 GitHub Release,下载后校验签名,通过后替换当前应用并自动重启。", nil)
 	})
 }
 
@@ -653,16 +588,16 @@ func (m *Model) updateRows(g *group, ph UpdatePhase) {
 	}
 }
 
-func (m *Model) secAbout() ui.Element {
-	return section("关于", func(g *group) {
-		g.frm("应用", nil, func() { ui.Text("TrendDash " + m.Version).Style(s.FontSize(12.5)) })
-		g.frm("作者", nil, func() { ui.Link("ixxxxoooo", "https://github.com/ixxxxoooo").Style(s.FontSize(12.5)) })
-		g.frm("简介", nil, func() {
+func (m *Model) secAbout(ss *settingsSearch) ui.Element {
+	return settingsSection(ss, "about", "关于", func(sg *searchGroup) {
+		sg.frm("应用", nil, func() { ui.Text("TrendDash " + m.Version).Style(s.FontSize(12.5)) })
+		sg.frm("作者", nil, func() { ui.Link("ixxxxoooo", "https://github.com/ixxxxoooo").Style(s.FontSize(12.5)) })
+		sg.frm("简介", nil, func() {
 			ui.Text("原生 macOS 菜单栏行情监控:A 股、期货、贵金属、全球指数").Style(s.FontSize(12), s.TextColor(colT2), s.TextAlign(s.End), s.MaxWidth(340))
 		})
-		g.frm("技术栈", nil, func() { ui.Text("Go · MyGO 原生 UI").Style(s.FontSize(12), s.TextColor(colT2)) })
-		g.frm("开源协议", nil, func() { ui.Text("MIT License").Style(s.FontSize(12), s.TextColor(colT2)) })
-		g.frm("项目地址", nil, func() {
+		sg.frm("技术栈", nil, func() { ui.Text("Go · MyGO 原生 UI").Style(s.FontSize(12), s.TextColor(colT2)) })
+		sg.frm("开源协议", nil, func() { ui.Text("MIT License").Style(s.FontSize(12), s.TextColor(colT2)) })
+		sg.frm("项目地址", nil, func() {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 				ui.Icon(icon("link")).Style(s.Width(12), s.Height(12), s.TextColor(colAccent))
 				ui.Link("github.com/ixxxxoooo/TrendDash", repoURL).Style(s.FontSize(12.5))

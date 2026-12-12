@@ -102,7 +102,11 @@ func (a *App) wireHooks() {
 		FloatDragMove:    a.floatDragMove,
 		PickSavePath:     a.pickSavePath,
 		PickOpenPath:     a.pickOpenPath,
-		Notify:           a.notify,
+		OpenNews: func() {
+			a.showMain("", false, "")
+			a.post(func() { a.m.OpenNewsView() })
+		},
+		Notify: a.notify,
 	}
 	// 点击系统通知:打开主窗口并定位到提醒所属的标的。
 	mygo.App.OnNotificationClick(func(id string) {
@@ -122,6 +126,11 @@ func (a *App) notify(n gui.Notice) error {
 
 // openFromNotification 通知 ID 形如 alert:<规则ID>;找到规则所属标的后打开主窗口。
 func (a *App) openFromNotification(id string) {
+	if strings.HasPrefix(id, "news:") {
+		a.showMain("", false, "")
+		a.post(func() { a.m.OpenNewsView() })
+		return
+	}
 	ruleID := strings.TrimPrefix(id, "alert:")
 	for _, r := range a.m.Alerts.Rules() {
 		if r.ID == ruleID {

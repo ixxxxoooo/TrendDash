@@ -86,36 +86,6 @@ func TestAlertDialogAndSettingsSections(t *testing.T) {
 	checkClean(t, tt)
 }
 
-// 设置页新增「主窗口 / 提醒 / 交易日历」三个分区,开关能写入偏好。
-func TestSettingsNewSections(t *testing.T) {
-	m, tt := newMainTester(t)
-	m.Settings.Set(true)
-	settle(tt)
-	for _, want := range []string{"分类栏样式", "收起后的样式", "智能分类", "列表排序", "价格提醒", "休市不提醒", "发送测试通知", "显示交易时段标记"} {
-		if !tt.HasText(want) {
-			t.Errorf("设置页缺少 %q", want)
-		}
-	}
-	m.SettingsJump.Set("main")
-	settle(tt)
-	if err := tt.Click("仅标题"); err != nil {
-		t.Fatal(err)
-	}
-	if m.Prefs.Get().CatCollapsedStyle != core.CatTitle {
-		t.Error("收起后样式应为 title")
-	}
-	var sent []Notice
-	m.Hooks.Notify = func(n Notice) error { sent = append(sent, n); return nil }
-	m.SettingsJump.Set("alert")
-	settle(tt)
-	if err := tt.Click("发送测试通知"); err != nil {
-		t.Fatal(err)
-	}
-	if len(sent) != 1 {
-		t.Errorf("点击测试通知应发出 1 条,实际 %d", len(sent))
-	}
-}
-
 // 交易时段标记:周五 10:15 显示「交易中」;关闭开关后消失;期货不显示。
 func TestSessionTag(t *testing.T) {
 	m, tt := newMainTester(t)

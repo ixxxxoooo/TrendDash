@@ -25,7 +25,6 @@ func DefaultRouterConfig() RouterConfig {
 		LatencyPrior: map[ProviderID]time.Duration{
 			ProviderTencent:     300 * time.Millisecond,
 			ProviderSina:        400 * time.Millisecond,
-			ProviderEastmoney:   500 * time.Millisecond,
 			ProviderYahoo:       900 * time.Millisecond,
 			ProviderTradingView: 1200 * time.Millisecond,
 		},
@@ -92,13 +91,12 @@ func NewRouter(providers []Provider, cfg RouterConfig, clock func() time.Time) *
 	return r
 }
 
-// NewDefaultRouter 装配五源默认路由器。
+// NewDefaultRouter 装配默认路由器(腾讯 + 新浪 + 雅虎/TradingView 兜底)。
 func NewDefaultRouter() *DefaultRouter {
 	http := NewNetHTTPClient(3 * time.Second)
 	providers := applyFaultInjection([]Provider{
 		NewTencentProvider(http),
 		NewSinaProvider(http),
-		NewEastmoneyProvider(http),
 		NewYahooProvider(http),
 		NewTradingViewProvider(http),
 	})

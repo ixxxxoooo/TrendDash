@@ -24,7 +24,7 @@ func (p *SinaProvider) ID() ProviderID { return ProviderSina }
 func (p *SinaProvider) Capabilities() map[Capability]bool {
 	return map[Capability]bool{
 		CapQuotes: true, CapMinute: true, CapSearch: true,
-		CapFuturesQuotes: true, CapFuturesMinute: true, CapKLine: true,
+		CapFuturesQuotes: true, CapFuturesMinute: true, CapFuturesSearch: true, CapKLine: true,
 	}
 }
 
@@ -220,8 +220,8 @@ func (p *SinaProvider) Search(ctx context.Context, keyword string) ([]SearchResu
 	return parseSinaSearch(text), nil
 }
 
-func (p *SinaProvider) SearchFutures(context.Context, string) ([]SearchResult, error) {
-	return nil, ErrUnsupported
+func (p *SinaProvider) SearchFutures(_ context.Context, keyword string) ([]SearchResult, error) {
+	return SearchFuturesCatalog(keyword), nil
 }
 
 func (p *SinaProvider) get(ctx context.Context, url string) ([]byte, error) {

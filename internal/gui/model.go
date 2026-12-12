@@ -11,9 +11,12 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"context"
 	"github.com/ixxxxoooo/TrendDash/internal/core"
+
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 	"github.com/ixxxxoooo/TrendDash/internal/history"
+	"github.com/ixxxxoooo/TrendDash/internal/intraday"
 )
 
 // Env 是构造 Model 所需的外部依赖,测试可注入内存实现。
@@ -76,6 +79,8 @@ type Hooks struct {
 	PickSavePath func(suggested string, done func(path string, ok bool))
 	// PickOpenPath 弹出系统「打开」面板选择备份文件;取消时回调 ok=false。
 	PickOpenPath func(done func(path string, ok bool))
+	// OpenNews 打开主窗口并定位到快讯页(系统通知点击等)。
+	OpenNews func()
 	// Notify 发出一条 macOS 系统通知(价格提醒只走系统通知,不在应用内弹窗);
 	// 系统拒绝或不可用时返回 error,界面据此提示去「系统设置 › 通知」开启。
 	Notify func(n Notice) error
@@ -124,6 +129,9 @@ type Model struct {
 	Settings *ui.Signal[bool]
 	// View 主窗口右侧显示什么:ViewList(空串)=标的详情,ViewBoard=看板,ViewNews=快讯,ViewLHB=龙虎榜。
 	View *ui.Signal[string]
+	// NewsUnread 快讯未读条数(分类栏角标)。
+	NewsUnread *ui.Signal[int]
+	tagList    *listTagStore
 	// SettingsJump 设置页待滚动到的分区 id(消费后清空)。
 	SettingsJump *ui.Signal[string]
 
@@ -139,15 +147,26 @@ type Model struct {
 	Providers *ui.Signal[[]data.ProviderStatus]
 	BackupMsg *ui.Signal[BackupMsg]
 
-	mu     sync.Mutex
-	quotes map[string]*ui.Signal[QuoteVM]
-	sparks sparkStore
+	mu       sync.Mutex
+	quotes   map[string]*ui.Signal[QuoteVM]
+	sparks   sparkStore
+	tagMu    sync.Mutex
+	tagCache map[string]*stockTagHolder
 
+	// boardActive 主窗口当前是否停在看板(由界面线程写入,刷新协程读取;不能直接读 View 信号)。
+	boardActive atomic.Bool
 	// 当前可见窗口数,供刷新调度判断「有无界面在看」。
 	visible atomic.Int32
 	// 合并行情变更通知:一帧内多次 Notify 只切一次线程。
 	syncPending atomic.Bool
 	unsub       []func()
+
+	// 快讯轮询与界面刷新。
+	newsPollStop func()
+	newsRev      *ui.Signal[int]
+	newsLastPoll *ui.Signal[time.Time]
+	newsFreshMu  sync.Mutex
+	newsFresh    map[string]time.Time // 进入快讯页后短时「新」高亮
 }
 
 // NewModel 创建应用状态,但不启动调度器(由 Start 启动)。
@@ -184,7 +203,7 @@ func NewModel(env Env) (*Model, error) {
 	if m.svc, err = m.newServices(env); err != nil {
 		return nil, err
 	}
-	m.Store.SetArchive(m.svc.History, history.Eligible)
+	m.Store.SetArchive(&histArchiveGate{svc: m.svc.History, auto: func() bool { return m.Prefs.Get().HistAuto }}, history.Eligible)
 	m.Sched = core.NewScheduler(m.Store,
 		func() int { return m.Prefs.Get().RefreshInterval },
 		m.hasConsumers)
@@ -200,10 +219,15 @@ func NewModel(env Env) (*Model, error) {
 	m.Sel = ui.NewSignal(m.Prefs.Get().LastSymbol) // 上次选中的标的;已不在自选里时由主窗口自动落到第一个
 	m.Settings = ui.NewSignal(false)
 	m.View = ui.NewSignal(m.Prefs.Get().HomeView)
+	m.NewsUnread = ui.NewSignal(0)
+	m.tagList = newListTagStore()
 	m.SettingsJump = ui.NewSignal("")
 	m.Update = ui.NewSignalFunc(UpdateState{}, func(a, b UpdateState) bool { return a == b })
 	m.Providers = ui.NewSignalFunc([]data.ProviderStatus(nil), func(a, b []data.ProviderStatus) bool { return reflect.DeepEqual(a, b) })
 	m.BackupMsg = ui.NewSignal(BackupMsg{})
+	m.newsRev = ui.NewSignal(0)
+	m.newsLastPoll = ui.NewSignal(time.Time{})
+	m.newsFresh = make(map[string]time.Time)
 
 	m.RedUp = ui.NewMemo(func() bool { return m.PrefsSig.Get().RedUp })
 	m.Stealth = ui.NewMemo(func() bool { return m.PrefsSig.Get().Stealth })
@@ -233,11 +257,17 @@ func (m *Model) Start() {
 		m.Alerts.Subscribe(func() { m.post(func() { m.AlertsSig.Set(m.Alerts.Rules()); m.Sched.Reschedule() }) }),
 		m.Store.Subscribe(m.scheduleSync),
 	)
+	if m.svc != nil && m.svc.News != nil {
+		m.syncNewsUnread()
+		m.unsub = append(m.unsub, m.svc.News.Subscribe(func() { m.post(m.syncNewsUnread) }))
+	}
 	m.Sched.Start()
+	m.startNewsPoll()
 }
 
 // Stop 停止调度并取消订阅。
 func (m *Model) Stop() {
+	m.stopNewsPoll()
 	m.Sched.Stop()
 	for _, u := range m.unsub {
 		u()
@@ -258,6 +288,7 @@ func (m *Model) scheduleSync() {
 // syncPrefs 把偏好写入信号,并通知调度器重新决策。
 func (m *Model) syncPrefs() {
 	m.PrefsSig.Set(m.Prefs.Get())
+	m.syncNewsSourceToggles()
 	m.Sched.Reschedule()
 }
 
@@ -281,7 +312,47 @@ func (m *Model) syncQuotes() {
 		}
 	}
 	m.StatusSig.Set(m.Store.Status())
+	m.recordAuction()
 	m.evalAlerts()
+}
+
+// recordAuction 在集合竞价窗口把 A 股现价采样进本机 Recorder。
+func (m *Model) recordAuction() {
+	if m.svc == nil || m.svc.Auction == nil {
+		return
+	}
+	now := m.now()
+	if !intraday.InAuctionWindow(now) {
+		return
+	}
+	for full, sig := range m.activeQuoteSignals() {
+		sym, ok := data.ParseSymbol(full)
+		if !ok || sym.IsFuture() {
+			continue
+		}
+		switch sym.Kind() {
+		case data.KindMain, data.KindGem, data.KindStar, data.KindBeijing, data.KindETF:
+		default:
+			continue
+		}
+		vm := sig.Peek()
+		if !vm.OK || vm.Q.Price <= 0 {
+			continue
+		}
+		if m.svc.Auction.Add(sym, now, vm.Q.Price, vm.Q.Volume) {
+			_ = m.svc.Auction.Flush()
+		}
+	}
+}
+
+func (m *Model) activeQuoteSignals() map[string]*ui.Signal[QuoteVM] {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]*ui.Signal[QuoteVM], len(m.quotes))
+	for k, v := range m.quotes {
+		out[k] = v
+	}
+	return out
 }
 
 func (m *Model) readQuote(sym data.Symbol) QuoteVM {
@@ -344,7 +415,32 @@ func (m *Model) allSymbols() []data.Symbol {
 			add(sym)
 		}
 	}
+	if m.boardActive.Load() {
+		for _, sym := range m.boardQuoteSymbols() {
+			add(sym)
+		}
+	}
 	return out
+}
+
+// selectionValid 当前选中标的可在详情中打开(自选或最近查看)。
+func (m *Model) selectionValid(full string) bool {
+	if full == "" {
+		return false
+	}
+	for _, g := range m.Watch.Groups() {
+		for _, it := range g.Items {
+			if it.Symbol.Full() == full {
+				return true
+			}
+		}
+	}
+	for _, r := range m.Prefs.Get().Recent {
+		if r == full {
+			return true
+		}
+	}
+	return false
 }
 
 // hasConsumers 判断是否有界面在看行情:菜单栏有固定标的,或有可见窗口。
@@ -456,3 +552,25 @@ func (m *Model) DeleteGroup(id string) {
 
 // UpdatePrefs 修改偏好(核心层负责校验与落盘)。
 func (m *Model) UpdatePrefs(fn func(*core.PrefsData)) { m.Prefs.Update(fn) }
+
+// OpenNewsView 主窗口切换到快讯页。须在界面线程调用。
+func (m *Model) OpenNewsView() {
+	m.Settings.Set(false)
+	m.View.Set(ViewNews)
+}
+
+// bumpNews 通知快讯相关界面刷新。
+func (m *Model) bumpNews() {
+	m.newsRev.Update(func(n int) int { return n + 1 })
+}
+
+// pollNewsOnce 执行一轮快讯拉取(测试用)。
+func (m *Model) pollNewsOnce(ctx context.Context) error {
+	m.ensureNewsPoller()
+	if m.svc.Poller == nil {
+		return nil
+	}
+	added, _, err := m.svc.Poller.Poll(ctx)
+	m.post(func() { m.onNewsAdded(added) })
+	return err
+}

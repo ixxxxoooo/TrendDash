@@ -27,27 +27,6 @@ func Test期货目录映射(t *testing.T) {
 	}
 }
 
-func Test东财期货解析(t *testing.T) {
-	req := []Symbol{
-		mustSym(t, "fu113.cum"), mustSym(t, "fu114.jmm"),
-		mustSym(t, "fu101.HG00Y"), mustSym(t, "fu115.ZCM"),
-	}
-	q, err := parseEastmoneyQuotes(fixtureBytes(t, "em_futures_quote.json"), req)
-	if err != nil || len(q) != 4 {
-		t.Fatal(err, len(q))
-	}
-	for i := range q {
-		if q[i].Symbol.Code == "113.cum" && q[i].PrevClose != 109750 {
-			t.Fatalf("%+v", q[i])
-		}
-	}
-	sym := mustSym(t, "fu113.cum")
-	series, err := parseEastmoneyFutureMinute(fixtureBytes(t, "em_futures_trends.json"), sym)
-	if err != nil || series.Axis.Total() != 465 {
-		t.Fatal(err, series.Axis.Total())
-	}
-}
-
 func Test新浪期货解析(t *testing.T) {
 	req := []Symbol{
 		mustSym(t, "fu113.cum"), mustSym(t, "fu109.LCPT"),

@@ -13,12 +13,14 @@ func TestSettingsRenders(t *testing.T) {
 	m.Settings.Set(true)
 	settle(tt)
 	saveShot(t, tt, "settings-top")
-	for _, want := range []string{"偏好设置", "交易时段刷新间隔", "红涨绿跌(A 股习惯)", "外观主题"} {
+	for _, want := range []string{"偏好设置", "交易时段刷新间隔", "红涨绿跌(A 股习惯)", "外观主题", "返回"} {
 		if !tt.HasText(want) {
 			t.Errorf("设置页缺少 %q", want)
 		}
 	}
-	// 修改刷新间隔 → 偏好落地。
+	// 修改刷新间隔 → 偏好落地(先跳到「刷新」分区)。
+	m.SettingsJump.Set("refresh")
+	settle(tt)
 	if err := tt.Click("10 秒"); err != nil {
 		t.Fatal(err)
 	}
@@ -26,6 +28,8 @@ func TestSettingsRenders(t *testing.T) {
 		t.Errorf("刷新间隔应为 10,实际 %d", got)
 	}
 	// 外观手动切换为深色。
+	m.SettingsJump.Set("look")
+	settle(tt)
 	if err := tt.Click("深色"); err != nil {
 		t.Fatal(err)
 	}
@@ -36,8 +40,8 @@ func TestSettingsRenders(t *testing.T) {
 	saveShot(t, tt, "settings-dark")
 	// 开关:摸鱼模式。
 	m.UpdatePrefs(func(p *core.PrefsData) { p.Appearance = "" })
-	// 跳转到「更新」分区。
-	if err := tt.Click("更新"); err != nil {
+	// 跳转到「软件更新」分区。
+	if err := tt.Click("软件更新"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -57,7 +61,7 @@ func TestSettingsUpdateStates(t *testing.T) {
 	for name, st := range states {
 		m.Update.Set(st)
 		settle(tt)
-		_ = tt.Click("更新")
+		_ = tt.Click("软件更新")
 		settle(tt)
 		saveShot(t, tt, "settings-update-"+name)
 	}

@@ -14,10 +14,6 @@ const (
 )
 
 // 占位实现:由后续任务替换为真实视图。
-func (m *Model) boardView(c *ui.Context) { placeholderView("市场看板") }
-func (m *Model) newsView(c *ui.Context)  { placeholderView("快讯") }
-func (m *Model) lhbView(c *ui.Context)   { placeholderView("龙虎榜") }
-
 func placeholderView(title string) {
 	ui.Text(title).Style(s.FontSize(22), s.FontWeight(s.Bold))
 }

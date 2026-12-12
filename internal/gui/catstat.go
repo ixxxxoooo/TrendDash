@@ -32,7 +32,14 @@ func (m *Model) categories() []catDef {
 		out = append(out, catDef{ID: g.ID, Name: g.Name, Icon: "folder"})
 	}
 	if m.PrefsSig.Get().SmartCats {
-		for _, sc := range core.SmartCategories {
+		all := core.UniqueItems(m.GroupsSig.Get())
+		for _, sc := range core.SmartRankCategories {
+			out = append(out, catDef{ID: sc.ID, Name: sc.Name, Icon: sc.Icon, Smart: true})
+		}
+		for _, sc := range core.SmartTypeCategories {
+			if len(core.SmartItems(sc.ID, all, nil, nil, m.pctOf)) == 0 {
+				continue
+			}
 			out = append(out, catDef{ID: sc.ID, Name: sc.Name, Icon: sc.Icon, Smart: true})
 		}
 	}
@@ -124,7 +131,7 @@ func entriesEqual(a, b []listEntry) bool {
 // listEntries 当前分类 + 过滤词下要展示的行。「全部」且为自定义排序时按分组分段(带分组标题),
 // 其余情况是一张平铺的列表。key 为已去空白的过滤词。
 func (m *Model) listEntries(cat, key string) []listEntry {
-	match := func(it core.WatchItem) bool { return key == "" || m.matchKey(key, it) }
+	match := func(it core.WatchItem) bool { return m.matchFilter(key, it) }
 	sortBy := m.PrefsSig.Get().SortBy
 	var out []listEntry
 	if cat == core.CatAll && sortBy == core.SortCustom {
@@ -179,7 +186,7 @@ func (m *Model) itemByID(id string) (core.WatchItem, core.WatchGroup, int, bool)
 func (m *Model) matchOutside(key string) int {
 	n := 0
 	for _, it := range core.UniqueItems(m.GroupsSig.Peek()) {
-		if m.matchKey(key, it) {
+		if m.matchFilter(key, it) {
 			n++
 		}
 	}
@@ -188,6 +195,7 @@ func (m *Model) matchOutside(key string) int {
 
 // pickSymbol 选中一只标的,并记入「最近查看」。
 func (m *Model) pickSymbol(full string) {
+	m.View.Set(ViewList)
 	m.Settings.Set(false)
 	m.Sel.Set(full)
 	if full == "" {

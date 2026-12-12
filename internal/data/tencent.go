@@ -110,16 +110,21 @@ func (p *TencentProvider) FetchKLine(ctx context.Context, sym Symbol, period KLi
 
 func (p *TencentProvider) FetchMinute(ctx context.Context, sym Symbol) (MinuteSeries, error) {
 	if sym.IsFuture() {
-		code := futuresTencentCode(sym.Code)
-		if code == "" {
+		quoteCode := futuresTencentCode(sym.Code)
+		if quoteCode == "" {
 			return MinuteSeries{}, ErrUnsupported
 		}
-		url := "https://web.ifzq.gtimg.cn/appstock/app/UsMinute/query?code=" + code
+		minuteCode := futuresTencentMinuteCode(sym.Code)
+		endpoint := "UsMinute"
+		if strings.HasPrefix(quoteCode, "r_hk") {
+			endpoint = "HkMinute"
+		}
+		url := "https://web.ifzq.gtimg.cn/appstock/app/" + endpoint + "/query?code=" + minuteCode
 		data, err := p.http.Get(ctx, url, nil)
 		if err != nil {
 			return MinuteSeries{}, err
 		}
-		return parseTencentUSMinute(data, sym, code)
+		return parseTencentUSMinute(data, sym, minuteCode)
 	}
 	url := "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=" + sym.Full()
 	data, err := p.http.Get(ctx, url, nil)

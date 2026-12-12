@@ -83,6 +83,19 @@ func TestSmartItems(t *testing.T) {
 	if len(rec) != 2 || rec[0].ID != all[5].ID {
 		t.Fatal("最近查看保持传入顺序")
 	}
+	stock := mkItem(t, "sh600519", "茅台")
+	etf := mkItem(t, "sh510300", "300ETF")
+	idx := mkItem(t, "sh000001", "上证")
+	mix := []WatchItem{stock, etf, idx}
+	if got := SmartItems(CatSmartStock, mix, nil, nil, pct); len(got) != 1 || got[0].ID != stock.ID {
+		t.Fatalf("个股智能分类: %v", got)
+	}
+	if got := SmartItems(CatSmartETF, mix, nil, nil, pct); len(got) != 1 || got[0].ID != etf.ID {
+		t.Fatalf("ETF 智能分类: %v", got)
+	}
+	if got := SmartItems(CatSmartIndex, mix, nil, nil, pct); len(got) != 1 || got[0].ID != idx.ID {
+		t.Fatalf("指数智能分类: %v", got)
+	}
 }
 
 func TestPushRecent(t *testing.T) {

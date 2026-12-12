@@ -28,7 +28,6 @@ type catalogPreset struct {
 	tencentCode     string
 	yahooCode       string
 	tradingViewCode string
-	inEastmoney     bool
 	theme           string
 }
 
@@ -36,40 +35,46 @@ func (p catalogPreset) symbol() Symbol { return Symbol{MarketFuture, p.secid} }
 
 var (
 	futuresDefaults = []catalogPreset{
-		{"沪铜主连", "113.cum", "HTZL", "nf_CU0", 1, "", "", "", true, "铜"},
-		{"伦铜", "109.LCPT", "LT", "hf_CAD", 1, "", "", "", true, "铜"},
-		{"COMEX铜", "101.HG00Y", "COMEXT", "hf_HG", 0.01, "", "HG=F", "", true, "铜"},
-		{"焦煤主连", "114.jmm", "JMZL", "nf_JM0", 1, "", "", "", true, "煤"},
-		{"焦炭主连", "114.jm", "JTZL", "nf_J0", 1, "", "", "", true, "煤"},
+		{"沪铜主连", "113.cum", "HTZL", "nf_CU0", 1, "", "", "", "铜"},
+		{"伦铜", "109.LCPT", "LT", "hf_CAD", 1, "", "", "", "铜"},
+		{"COMEX铜", "101.HG00Y", "COMEXT", "hf_HG", 0.01, "", "HG=F", "", "铜"},
+		{"焦煤主连", "114.jmm", "JMZL", "nf_JM0", 1, "", "", "", "煤"},
+		{"焦炭主连", "114.jm", "JTZL", "nf_J0", 1, "", "", "", "煤"},
 	}
 	futuresPreciousMetals = []catalogPreset{
-		{"纽约金", "101.GC00Y", "NYJ", "hf_GC", 1, "", "GC=F", "", true, "贵金属"},
-		{"伦敦金", "122.XAU", "LDJ", "hf_XAU", 1, "", "", "", true, "贵金属"},
-		{"纽约银", "101.SI00Y", "NYY", "hf_SI", 1, "", "SI=F", "", true, "贵金属"},
-		{"伦敦银", "122.XAG", "LDY", "hf_XAG", 1, "", "", "", true, "贵金属"},
-		{"沪金主连", "113.aum", "HJZL", "nf_AU0", 1, "", "", "", true, "贵金属"},
-		{"沪银主连", "113.agm", "HYZL", "nf_AG0", 1, "", "", "", true, "贵金属"},
+		{"纽约金", "101.GC00Y", "NYJ", "hf_GC", 1, "", "GC=F", "", "贵金属"},
+		{"伦敦金", "122.XAU", "LDJ", "hf_XAU", 1, "", "", "", "贵金属"},
+		{"纽约银", "101.SI00Y", "NYY", "hf_SI", 1, "", "SI=F", "", "贵金属"},
+		{"伦敦银", "122.XAG", "LDY", "hf_XAG", 1, "", "", "", "贵金属"},
+		{"沪金主连", "113.aum", "HJZL", "nf_AU0", 1, "", "", "", "贵金属"},
+		{"沪银主连", "113.agm", "HYZL", "nf_AG0", 1, "", "", "", "贵金属"},
 		futuresSpotGold,
 	}
-	futuresSpotGold      = catalogPreset{"现货黄金", "999.XAUUSD", "XHHJ", "", 1, "", "", "OANDA:XAUUSD", false, "贵金属"}
+	futuresSpotGold      = catalogPreset{"现货黄金", "999.XAUUSD", "XHHJ", "", 1, "", "", "OANDA:XAUUSD", "贵金属"}
 	futuresGlobalIndices = []catalogPreset{
-		{"道琼斯", "100.DJIA", "DQS", "gb_$dji", 1, "usDJI", "^DJI", "", true, "美股指数"},
-		{"纳斯达克", "100.NDX", "NSDK", "gb_ixic", 1, "usIXIC", "^IXIC", "", true, "美股指数"},
-		{"标普500", "100.SPX", "BP500", "gb_inx", 1, "usINX", "^GSPC", "", true, "美股指数"},
-		{"日经225", "100.N225", "RJ225", "znb_NKY", 1, "", "^N225", "", true, "亚洲指数"},
-		{"韩国KOSPI", "100.KS11", "HGKOSPI", "znb_KOSPI", 1, "", "^KS11", "", true, "亚洲指数"},
-		{"韩国KOSDAQ", "100.KQ11", "HGKOSDAQ", "znb_KOSDAQ", 1, "", "^KQ11", "", false, "亚洲指数"},
+		{"恒生指数", "100.HSI", "HSZS", "rt_hkHSI", 1, "r_hkHSI", "^HSI", "", "港股指数"},
+		{"恒生科技", "100.HSTECH", "HSKJ", "rt_hkHSTECH", 1, "r_hkHSTECH", "^HSTECH", "", "港股指数"},
+		{"道琼斯", "100.DJIA", "DQS", "gb_$dji", 1, "usDJI", "^DJI", "", "美股指数"},
+		{"纳斯达克", "100.NDX", "NSDK", "gb_ixic", 1, "usIXIC", "^IXIC", "", "美股指数"},
+		{"标普500", "100.SPX", "BP500", "gb_inx", 1, "usINX", "^GSPC", "", "美股指数"},
+		{"日经225", "100.N225", "RJ225", "znb_NKY", 1, "", "^N225", "", "亚洲指数"},
+		{"韩国KOSPI", "100.KS11", "HGKOSPI", "znb_KOSPI", 1, "", "^KS11", "", "亚洲指数"},
+		{"韩国KOSDAQ", "100.KQ11", "HGKOSDAQ", "znb_KOSDAQ", 1, "", "^KQ11", "", "亚洲指数"},
+		{"台湾加权", "100.TWII", "TWJQ", "", 1, "", "^TWII", "", "亚洲指数"},
+		{"新加坡海峡时报", "100.STI", "XJPST", "znb_STI", 1, "", "^STI", "", "亚洲指数"},
+		{"印度孟买SENSEX", "100.SENSEX", "YDSENSEX", "znb_SENSEX", 1, "", "^BSESN", "", "亚洲指数"},
 	}
 	futuresExtras = []catalogPreset{
-		{"动力煤主连", "115.ZCM", "DLMZL", "nf_ZC0", 1, "", "", "", true, "煤"},
-		{"国际铜主连", "142.bcm", "GJTZL", "nf_BC0", 1, "", "", "", true, "铜"},
-		{"纽约原油", "102.CL00Y", "NYYY", "hf_CL", 1, "", "CL=F", "", true, "能源"},
-		{"布伦特原油", "112.B00Y", "BLTYY", "hf_OIL", 1, "", "BZ=F", "", true, "能源"},
-		{"韩国KOSPI200", "100.KOSPI200", "HGKOSPI200", "", 1, "", "^KS200", "", true, "亚洲指数"},
-		{"德国DAX30", "100.GDAXI", "DGDAX30", "", 1, "", "^GDAXI", "", true, "欧洲指数"},
-		{"英国富时100", "100.FTSE", "YGFS100", "", 1, "", "^FTSE", "", true, "欧洲指数"},
-		{"法国CAC40", "100.FCHI", "FGCAC40", "", 1, "", "^FCHI", "", true, "欧洲指数"},
-		{"纳斯达克100", "100.NDX100", "NSDK100", "", 1, "", "^NDX", "", true, "美股指数"},
+		{"动力煤主连", "115.ZCM", "DLMZL", "nf_ZC0", 1, "", "", "", "煤"},
+		{"国际铜主连", "142.bcm", "GJTZL", "nf_BC0", 1, "", "", "", "铜"},
+		{"纽约原油", "102.CL00Y", "NYYY", "hf_CL", 1, "", "CL=F", "", "能源"},
+		{"布伦特原油", "112.B00Y", "BLTYY", "hf_OIL", 1, "", "BZ=F", "", "能源"},
+		{"富时A50期货", "104.CN0Y", "A50", "", 1, "", "CN=F", "SGX:CN1!", "A50"},
+		{"韩国KOSPI200", "100.KOSPI200", "HGKOSPI200", "", 1, "", "^KS200", "", "亚洲指数"},
+		{"德国DAX30", "100.GDAXI", "DGDAX30", "znb_DAX", 1, "", "^GDAXI", "", "欧洲指数"},
+		{"英国富时100", "100.FTSE", "YGFS100", "znb_FTSE", 1, "", "^FTSE", "", "欧洲指数"},
+		{"法国CAC40", "100.FCHI", "FGCAC40", "znb_CAC", 1, "", "^FCHI", "", "欧洲指数"},
+		{"纳斯达克100", "100.NDX100", "NSDK100", "", 1, "", "^NDX", "", "美股指数"},
 	}
 )
 
@@ -120,6 +125,8 @@ func futuresExchangeName(secid string) string {
 		return "现货"
 	case "100":
 		return "全球指数"
+	case "104":
+		return "新加坡"
 	default:
 		return "外盘"
 	}
@@ -167,13 +174,6 @@ func futuresPreset(secid string) *catalogPreset {
 	return nil
 }
 
-func futuresEastmoneySupports(secid string) bool {
-	if p := futuresPreset(secid); p != nil {
-		return p.inEastmoney
-	}
-	return true
-}
-
 func futuresTencentCode(secid string) string {
 	if p := futuresPreset(secid); p != nil {
 		return p.tencentCode
@@ -193,6 +193,15 @@ func futuresTradingViewCode(secid string) string {
 		return p.tradingViewCode
 	}
 	return ""
+}
+
+// futuresTencentMinuteCode 腾讯分时接口 code(港股去掉 r_ 前缀)。
+func futuresTencentMinuteCode(secid string) string {
+	code := futuresTencentCode(secid)
+	if strings.HasPrefix(code, "r_hk") {
+		return strings.TrimPrefix(code, "r_")
+	}
+	return code
 }
 
 func futuresSymbolByTencentKey(key string, requested []Symbol) *Symbol {

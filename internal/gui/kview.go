@@ -6,8 +6,8 @@ import "math"
 // 与原型 prototype/js/charts.js 的 kvOf / kclamp 一一对应。
 
 const (
-	klineMinCount = 20  // 最多放大到一屏 20 根
-	klineMaxCount = 300 // 最多缩小到一屏 300 根
+	klineMinCount = 20   // 最多放大到一屏 20 根
+	klineMaxCount = 9000 // 最多缩小到一屏 9000 根(与原型 KMAX 一致)
 )
 
 // klineView 视图窗口:Count 为一屏显示的根数,Off 为右侧被隐藏(更新)的根数,0 表示贴着最新一根。
