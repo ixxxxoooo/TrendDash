@@ -1,0 +1,1 @@
+var details=({"buy":[{"SYMBOL":"000063","type":"02","comName":"机构专用","buyAmount":"1000.0000","sellAmount":"0.0000","netAmount":1000},{"SYMBOL":"000063","type":"02","comName":"华泰证券深圳益田路证券营业部","buyAmount":"500.0000","sellAmount":"100.0000","netAmount":400}],"sell":[{"SYMBOL":"000063","type":"02","comName":"某某营业部","buyAmount":"10.0000","sellAmount":"800.0000","netAmount":-790}]});
