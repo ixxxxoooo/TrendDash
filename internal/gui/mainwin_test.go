@@ -12,6 +12,7 @@ import (
 func newMainTester(t *testing.T) (*Model, *ui.Tester) {
 	t.Helper()
 	m := newTestModel(t)
+	m.View.Set(ViewList) // 默认首页是看板;旧用例关注标的详情
 	tt := ui.NewTesterWith(m.MainWindowView(), MainWidth, MainHeight, ui.TesterOptions{})
 	t.Cleanup(tt.Close)
 	settle(tt)

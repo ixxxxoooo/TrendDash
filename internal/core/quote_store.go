@@ -76,6 +76,8 @@ type QuoteStore struct {
 	minuteWatches map[data.Symbol]*minuteWatch
 	klineWatches  map[string]*klineWatch
 	klineSession  map[string]data.KLineSeries
+	archive       KLineArchive
+	archiveOK     func(data.Symbol) bool
 }
 
 type minuteFlight struct {
@@ -425,11 +427,43 @@ func (s *QuoteStore) fetchBestMinute(ctx context.Context, sym data.Symbol) *data
 	return &v
 }
 
+// KLineArchive 全历史 K 线的本地归档(由 history.Service 实现)。
+//
+// 日 / 周 / 月 K 优先从归档读取(归档会在后台一次性补全全部历史并做增量合并);
+// 归档不覆盖的标的(期货、全球指数)则把数据源返回的片段合并进归档,越用越长。
+type KLineArchive interface {
+	Series(ctx context.Context, sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust) (data.KLineSeries, error)
+	Merge(sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust, fresh data.KLineSeries) (data.KLineSeries, error)
+}
+
+// SetArchive 注入全历史归档;eligible 判断标的是否由归档直接提供(A 股个股 / ETF / 指数)。
+func (s *QuoteStore) SetArchive(a KLineArchive, eligible func(data.Symbol) bool) {
+	s.mu.Lock()
+	s.archive, s.archiveOK = a, eligible
+	s.mu.Unlock()
+}
+
 // KLine 拉取 K 线。
 func (s *QuoteStore) KLine(ctx context.Context, sym data.Symbol, period data.KLinePeriod) (data.KLineSeries, error) {
+	s.mu.Lock()
+	arc, ok := s.archive, s.archiveOK
+	s.mu.Unlock()
+	usable := arc != nil && !period.IsMinute()
+	adj := data.KLineAdjustFrom(ctx)
+	if usable && ok != nil && ok(sym) {
+		// 归档拿不到(网络失败且本地无缓存)时回落到数据源,保证至少能看到最近一段。
+		if ser, err := arc.Series(ctx, sym, period, adj); err == nil && len(ser.Bars) > 0 {
+			return ser, nil
+		}
+	}
 	r, err := s.router.KLine(ctx, sym, period)
 	if err != nil {
 		return data.KLineSeries{}, err
+	}
+	if usable && (ok == nil || !ok(sym)) {
+		if merged, merr := arc.Merge(sym, period, adj, r.Value); merr == nil && len(merged.Bars) >= len(r.Value.Bars) {
+			return merged, nil
+		}
 	}
 	return r.Value, nil
 }

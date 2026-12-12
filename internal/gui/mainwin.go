@@ -101,49 +101,59 @@ func (m *Model) MainWindowView() func() {
 		m.mainShortcuts(c, st)
 
 		c.Root().Style(s.Background(s.Transparent), s.TextColor(colT1))
-		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			ui.DynamicOn(es.Get, func(style core.CatStyle) {
-				switch style {
-				case core.CatFull:
-					m.catColumn(c, st, vib, active)
-					m.listColumn(c, st, style, false, active)
-				case core.CatRail:
-					m.railColumn(c, st, vib, active)
-					m.listColumn(c, st, style, false, active)
-				default: // 分类条 / 仅标题
-					m.tabsColumn(c, st, style, vib, active)
-				}
+		// 设置打开时占满整个窗口(左侧设置导航 + 右侧内容),关闭后回到三栏主界面。
+		ui.Show(m.Settings.Get, func() { m.settingsWindow(c) }, func() { m.mainBody(c, st, vib, active, es) })
+		m.mainDialogs(c, st)
+	}
+}
+
+// mainBody 主界面:分类栏 + 列表 + 右侧主区域(看板 / 快讯 / 龙虎榜 / 标的详情)。
+func (m *Model) mainBody(c *ui.Context, st *mainState, vib ui.Reader[bool], active ui.Reader[bool], es *ui.Memo[core.CatStyle]) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.DynamicOn(es.Get, func(style core.CatStyle) {
+			switch style {
+			case core.CatFull:
+				m.catColumn(c, st, vib, active)
+				m.listColumn(c, st, style, false, active)
+			case core.CatRail:
+				m.railColumn(c, st, vib, active)
+				m.listColumn(c, st, style, false, active)
+			default: // 分类条 / 仅标题
+				m.tabsColumn(c, st, style, vib, active)
+			}
+		})
+		// 右侧主区域:顶栏 + 滚动内容,不透明底。
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Background(colWin)).Children(func() {
+			ui.Row().DragWindow().Style(
+				s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.Align(s.Center), s.Gap(10),
+				s.PaddingX(20), s.FontSize(13), s.FontWeight(s.Semibold),
+			).Children(func() {
+				iconBtn("sidebar", "收起 / 展开分类栏 (⌥⌘S)", func() bool { return m.PrefsSig.Get().CatCollapsed }, m.toggleCollapse)
+				styleBtn := iconBtn("grid", "分类栏样式与汇总", st.styleOpen.Get, func() { st.styleOpen.Update(func(b bool) bool { return !b }) })
+				ui.Popover(styleBtn, st.styleOpen, func(panel ui.Element) {
+					panel.Style(s.Width(250), s.Padding(6), s.Radius(10), s.Gap(1))
+					m.styleMenu()
+				}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
+				ui.Text("TrendDash")
 			})
-			// 右侧主区域:顶栏 + 滚动内容,不透明底。
-			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Background(colWin)).Children(func() {
-				ui.Row().DragWindow().Style(
-					s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.Align(s.Center), s.Gap(10),
-					s.PaddingX(20), s.FontSize(13), s.FontWeight(s.Semibold),
-				).Children(func() {
-					iconBtn("sidebar", "收起 / 展开分类栏 (⌥⌘S)", func() bool { return m.PrefsSig.Get().CatCollapsed }, m.toggleCollapse)
-					styleBtn := iconBtn("grid", "分类栏样式与汇总", st.styleOpen.Get, func() { st.styleOpen.Update(func(b bool) bool { return !b }) })
-					ui.Popover(styleBtn, st.styleOpen, func(panel ui.Element) {
-						panel.Style(s.Width(250), s.Padding(6), s.Radius(10), s.Gap(1))
-						m.styleMenu()
-					}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
-					ui.Text(func() string {
-						if m.Settings.Get() {
-							return "偏好设置"
-						}
-						return "TrendDash"
-					})
-				})
-				ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.PaddingX(24), s.PaddingTop(4), s.PaddingBottom(24)).Children(func() {
-						ui.Show(m.Settings.Get, func() { m.settingsView(c) }, func() {
+			ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.PaddingX(24), s.PaddingTop(4), s.PaddingBottom(24)).Children(func() {
+					ui.DynamicOn(m.View.Get, func(v string) {
+						switch v {
+						case ViewBoard:
+							m.boardView(c)
+						case ViewNews:
+							m.newsView(c)
+						case ViewLHB:
+							m.lhbView(c)
+						default:
 							ui.DynamicOn(m.Sel.Get, func(full string) { m.detailView(c, full) })
-						})
+						}
 					})
 				})
 			})
 		})
-		m.mainDialogs(c, st)
-	}
+	})
 }
 
 // styleMenu 分类栏样式菜单:展开样式、收起后样式、汇总信息(与「设置 → 主窗口」同一份偏好)。

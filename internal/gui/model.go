@@ -13,6 +13,7 @@ import (
 
 	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
+	"github.com/ixxxxoooo/TrendDash/internal/history"
 )
 
 // Env 是构造 Model 所需的外部依赖,测试可注入内存实现。
@@ -29,6 +30,8 @@ type Env struct {
 	Version string
 	// Now 当前时间,测试可注入。
 	Now func() time.Time
+	// HTTP 市场数据(历史 / 快讯 / 龙虎榜 / 看板)使用的 HTTP 客户端;为空时真实运行用网络、测试用离线实现。
+	HTTP data.HTTPClient
 }
 
 // QuoteVM 是界面读取的单只标的行情视图:行情 + 是否有效 + 闪色令牌。
@@ -99,6 +102,9 @@ type Model struct {
 	Hooks    Hooks
 	Dir      string
 
+	// 市场数据类后端服务(全历史 K 线 / 5 日分时 / 快讯 / 龙虎榜 / 看板)。
+	svc *services
+
 	now  func() time.Time
 	post func(func())
 
@@ -116,6 +122,8 @@ type Model struct {
 	// 主窗口选中状态:Sel 为完整代码(空=未选),Settings 为是否停在设置页。
 	Sel      *ui.Signal[string]
 	Settings *ui.Signal[bool]
+	// View 主窗口右侧显示什么:ViewList(空串)=标的详情,ViewBoard=看板,ViewNews=快讯,ViewLHB=龙虎榜。
+	View *ui.Signal[string]
 	// SettingsJump 设置页待滚动到的分区 id(消费后清空)。
 	SettingsJump *ui.Signal[string]
 
@@ -173,6 +181,10 @@ func NewModel(env Env) (*Model, error) {
 	}
 	m.Store = core.NewQuoteStore(env.Router, m.Clock, power, m.allSymbols)
 	m.Searcher = core.NewSearcher(env.Router)
+	if m.svc, err = m.newServices(env); err != nil {
+		return nil, err
+	}
+	m.Store.SetArchive(m.svc.History, history.Eligible)
 	m.Sched = core.NewScheduler(m.Store,
 		func() int { return m.Prefs.Get().RefreshInterval },
 		m.hasConsumers)
@@ -187,6 +199,7 @@ func NewModel(env Env) (*Model, error) {
 	m.AlertFor = ui.NewSignal("")
 	m.Sel = ui.NewSignal(m.Prefs.Get().LastSymbol) // 上次选中的标的;已不在自选里时由主窗口自动落到第一个
 	m.Settings = ui.NewSignal(false)
+	m.View = ui.NewSignal(m.Prefs.Get().HomeView)
 	m.SettingsJump = ui.NewSignal("")
 	m.Update = ui.NewSignalFunc(UpdateState{}, func(a, b UpdateState) bool { return a == b })
 	m.Providers = ui.NewSignalFunc([]data.ProviderStatus(nil), func(a, b []data.ProviderStatus) bool { return reflect.DeepEqual(a, b) })

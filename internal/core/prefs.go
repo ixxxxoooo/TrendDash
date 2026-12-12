@@ -73,6 +73,32 @@ type PrefsData struct {
 	AlertsOn         bool `json:"alertsOn"`
 	AlertQuietClosed bool `json:"alertQuietClosed"`
 	AlertSound       bool `json:"alertSound"`
+
+	// ---- 看板 / 快讯 / 历史数据 / 标签(schema 4)----
+	// HomeView 主窗口打开时先显示:"board" 看板、"" 上次的标的。
+	HomeView string `json:"homeView"`
+	// KAuction 分时图是否显示集合竞价区。
+	KAuction bool `json:"kAuction"`
+	// HistAuto 新加入自选的标的是否自动补全全部历史 K 线。
+	HistAuto bool `json:"histAuto"`
+	// TagsOn 是否显示技术标签;TagShow 详情页头部最多显示几个;TagsOff 被关闭的规则 ID;TagsInList 列表行里也显示最重要的一个。
+	TagsOn     bool     `json:"tagsOn"`
+	TagShow    int      `json:"tagShow"`
+	TagsOff    []string `json:"tagsOff,omitempty"`
+	TagsInList bool     `json:"tagsInList"`
+	// NewsAlert 快讯系统提醒总开关;NewsScope 提醒范围(important / related / both);NewsKeywords 命中即提醒的关键词;
+	// NewsSrcs 启用的快讯源;NewsQuiet 夜间(23:00–07:00)静音;NewsRefresh 轮询间隔(秒)。
+	NewsAlert    bool     `json:"newsAlert"`
+	NewsScope    string   `json:"newsScope"`
+	NewsKeywords string   `json:"newsKeywords"`
+	NewsSrcs     []string `json:"newsSrcs"`
+	NewsQuiet    bool     `json:"newsQuiet"`
+	NewsRefresh  int      `json:"newsRefresh"`
+	// BoardMods 看板显示的模块;BoardAIdx 看板 A 股指数(最多 8 个);BoardGlobal 看板海外指数;BoardRefresh 情绪与资金榜刷新间隔(秒)。
+	BoardMods    []string `json:"boardMods"`
+	BoardAIdx    []string `json:"boardAIdx"`
+	BoardGlobal  []string `json:"boardGlobal"`
+	BoardRefresh int      `json:"boardRefresh"`
 }
 
 // Prefs 偏好存储,并发安全。
@@ -87,7 +113,8 @@ type Prefs struct {
 //
 //	2:菜单栏文字改为按涨跌着色的位图,默认只显示「价格 涨跌幅」(不带名称、不带箭头)。
 //	3:主窗口分类栏、图表指标、交易时段与提醒相关偏好(缺省值见 applySchema3Defaults)。
-const prefsSchema = 3
+//	4:看板、快讯、历史数据、技术标签相关偏好(缺省值见 applySchema4Defaults)。
+const prefsSchema = 4
 
 func defaultPrefsData() PrefsData {
 	d := PrefsData{
@@ -106,6 +133,7 @@ func defaultPrefsData() PrefsData {
 		AutoCheckUpdates: true,
 	}
 	applySchema3Defaults(&d)
+	applySchema4Defaults(&d)
 	return d
 }
 
@@ -117,6 +145,19 @@ func applySchema3Defaults(d *PrefsData) {
 	d.KInd, d.KAdj = KIndVolume, KAdjQFQ
 	d.SessionMark = true
 	d.AlertsOn, d.AlertQuietClosed, d.AlertSound = true, true, true
+}
+
+// applySchema4Defaults 写入 schema 4 新增偏好的默认值(新装与旧版升级共用)。
+func applySchema4Defaults(d *PrefsData) {
+	d.HomeView = "board"
+	d.KAuction, d.HistAuto = true, true
+	d.TagsOn, d.TagShow, d.TagsOff, d.TagsInList = true, 2, nil, true
+	d.NewsAlert, d.NewsScope, d.NewsKeywords = true, "important", "降息,回购,立案"
+	d.NewsSrcs, d.NewsQuiet, d.NewsRefresh = []string{"sina", "jqka", "wscn"}, true, 30
+	d.BoardMods = []string{"aidx", "sentiment", "flow", "rank", "global", "commodity"}
+	d.BoardAIdx = []string{"sh000001", "sz399001", "sz399006", "sh000688", "sh000300", "sh000905", "sh000852", "bj899050"}
+	d.BoardGlobal = []string{"fu100.HSI", "fu100.HSTECH", "fu100.DJIA", "fu100.NDX", "fu100.SPX", "fu100.N225", "fu100.KS11", "fu100.GDAXI", "fu100.FTSE", "fu100.FCHI"}
+	d.BoardRefresh = 60
 }
 
 func normalizePrefs(d *PrefsData) {
@@ -138,8 +179,13 @@ func normalizePrefs(d *PrefsData) {
 	if d.Schema < 3 {
 		applySchema3Defaults(d)
 	}
+	// schema 4:看板 / 快讯 / 历史数据 / 技术标签的开关同样以「旧文件里没有」为信号写入默认值。
+	if d.Schema < 4 {
+		applySchema4Defaults(d)
+	}
 	d.Schema = prefsSchema
 	normalizeCategoryPrefs(d)
+	normalizeMarketPrefs(d)
 	if d.MenuBarCompact {
 		d.MenuBarLabel = LabelNone
 	}
@@ -194,6 +240,39 @@ func normalizePrefs(d *PrefsData) {
 	}
 }
 
+// normalizeMarketPrefs 校正看板 / 快讯相关偏好的取值范围。
+func normalizeMarketPrefs(d *PrefsData) {
+	if d.HomeView != "board" && d.HomeView != "" {
+		d.HomeView = "board"
+	}
+	if d.TagShow < 1 || d.TagShow > 6 {
+		d.TagShow = 2
+	}
+	switch d.NewsScope {
+	case "important", "related", "both":
+	default:
+		d.NewsScope = "important"
+	}
+	switch d.NewsRefresh {
+	case 15, 30, 60, 120:
+	default:
+		d.NewsRefresh = 30
+	}
+	switch d.BoardRefresh {
+	case 30, 60, 120:
+	default:
+		d.BoardRefresh = 60
+	}
+	if len(d.BoardAIdx) > 8 {
+		d.BoardAIdx = d.BoardAIdx[:8]
+	}
+	d.BoardMods = dedupeStrings(d.BoardMods)
+	d.BoardAIdx = dedupeStrings(d.BoardAIdx)
+	d.BoardGlobal = dedupeStrings(d.BoardGlobal)
+	d.NewsSrcs = dedupeStrings(d.NewsSrcs)
+	d.TagsOff = dedupeStrings(d.TagsOff)
+}
+
 func intervalAllowed(v int) bool {
 	for _, n := range AllowedIntervals {
 		if n == v {
@@ -223,6 +302,11 @@ func copyPrefsData(d PrefsData) PrefsData {
 	out := d
 	out.Pinned = append([]string(nil), d.Pinned...)
 	out.FloatingSymbols = append([]string(nil), d.FloatingSymbols...)
+	out.TagsOff = append([]string(nil), d.TagsOff...)
+	out.NewsSrcs = append([]string(nil), d.NewsSrcs...)
+	out.BoardMods = append([]string(nil), d.BoardMods...)
+	out.BoardAIdx = append([]string(nil), d.BoardAIdx...)
+	out.BoardGlobal = append([]string(nil), d.BoardGlobal...)
 	if d.FloatingOriginX != nil {
 		v := *d.FloatingOriginX
 		out.FloatingOriginX = &v

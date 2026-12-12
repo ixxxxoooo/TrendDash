@@ -20,11 +20,15 @@ import (
 var fixedNow = time.Date(2026, 10, 16, 10, 15, 30, 0, time.FixedZone("CST", 8*3600))
 
 // newTestModel 构造一个使用内存存储与演示路由的 Model,并同步拉取一次行情。
-func newTestModel(t testing.TB) *Model {
+func newTestModel(t testing.TB) *Model { return newTestModelHTTP(t, nil) }
+
+// newTestModelHTTP 同 newTestModel,但注入市场数据(历史 / 快讯 / 龙虎榜 / 看板)使用的 HTTP 客户端;
+// h 为空时使用离线实现(任何请求立即失败,用例不碰外网)。
+func newTestModelHTTP(t testing.TB, h data.HTTPClient) *Model {
 	t.Helper()
 	router := data.NewDemoRouter()
 	router.Now = func() time.Time { return fixedNow }
-	m, err := NewModel(Env{Router: router, Post: testPost, Version: "1.0.0", Now: func() time.Time { return fixedNow }})
+	m, err := NewModel(Env{Router: router, Post: testPost, Version: "1.0.0", Now: func() time.Time { return fixedNow }, HTTP: h})
 	if err != nil {
 		t.Fatal(err)
 	}
