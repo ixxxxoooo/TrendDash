@@ -177,3 +177,40 @@ func TestMainWindowContextMenu(t *testing.T) {
 		t.Error("固定到菜单栏后偏好里应有固定项")
 	}
 }
+
+// 拖动图表向前翻看:根数不变,只有位置移动。
+func TestMainWindowKLineDrag(t *testing.T) {
+	_, tt := newMainTester(t)
+	if err := tt.Click("日K"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	rangeText := func() string {
+		for _, x := range tt.Texts() {
+			if strings.Contains(x, " ~ ") {
+				return x
+			}
+		}
+		return ""
+	}
+	before := rangeText()
+	r, ok := tt.Find("回到最新")
+	if !ok {
+		t.Fatal("找不到「回到最新」")
+	}
+	from := ui.Point{X: r.X, Y: r.Y + 150}
+	tt.PressButton(from, 0, 1)
+	for i := 1; i <= 6; i++ {
+		tt.MoveTo(ui.Point{X: from.X + float32(i)*20, Y: from.Y})
+	}
+	tt.ReleaseButton(ui.Point{X: from.X + 120, Y: from.Y}, 0)
+	settle(tt)
+	after := rangeText()
+	t.Logf("拖动前 %q 拖动后 %q", before, after)
+	if !strings.Contains(after, "距最新") {
+		t.Errorf("拖动后应离开最新,实际 %q", after)
+	}
+	if !strings.Contains(before, "· 90/") || !strings.Contains(after, "· 90/") {
+		t.Errorf("拖动不应改变一屏根数,前 %q 后 %q", before, after)
+	}
+}
