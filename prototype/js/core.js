@@ -46,6 +46,7 @@
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.1M9.5 10h.1M13 10h.1M16.5 10h.1M7 14.5h10"/>',
     cursor: '<path d="m5 3 14 8-6 1.6L10 19z"/>', fish: '<path d="M3 12c3-5 9-6 14-2l4-3v10l-4-3c-5 4-11 3-14-2z"/><path d="M15 11.5h.1"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', db: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
+    news: '<path d="M5 5h11v14H7a2 2 0 0 1-2-2zM16 9h3v8a2 2 0 0 1-2 2M8 9h5M8 12h5M8 15h3"/>', rank: '<path d="M5 20v-7h4v7M10 20V5h4v15M15 20v-10h4v10"/>', tag: '<path d="M4 12V4h8l8 8-8 8z"/><circle cx="8.5" cy="8.5" r="1"/>', trend: '<path d="M4 17l5-5 3 3 7-8M15 7h4v4"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.4-1 .9-1 1.700M12 17v.1"/>',
     shield: '<path d="M12 3 4.5 6v6c0 4.5 3 7.5 7.5 9 4.5-1.500 7.5-4.500 7.5-9V6z"/>', box: '<path d="m12 3 8.5 4.5v9L12 21l-8.5-4.5v-9zM12 12l8.5-4.5M12 12v9M12 12 3.5 7.5"/>',
   };
   TD.icon = (n, size) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"${size ? ` style="width:${size}px;height:${size}px"` : ''}>${IC[n] || ''}</svg>`;
@@ -148,6 +149,7 @@
       catStyle: 'full', catCollapsedStyle: 'rail', catCollapsed: false, catSummary: 'full', smartCats: true,
       alertsOn: true, alertQuietClosed: true, alertSound: true, kInd: 'vol', kAdj: 'qfq', sessionMark: true, calendarAuto: true,
       homeView: 'board', lights: 'compact',
+      kAuction: true, tagShow: 2, tagOff: [], newsAlert: true, newsScope: 'important', newsKeywords: '降息,回购,立案', newsSrcs: ['cls', 'sina', 'ths', 'wscn'], newsQuiet: true, newsRefresh: 30, histAuto: true,
       boardMods: { sentiment: true, aidx: true, flow: true, rank: true, global: true, commodity: true },
       boardAIdx: ['sh000001', 'sz399001', 'sz399006', 'sh000688', 'sh000300', 'sh000905', 'sh000852', 'bj899050'],
       boardGlobal: ['hkHSI', 'hkHSTECH', 'gDJIA', 'gIXIC', 'gSPX', 'gN225', 'gKS11', 'gKQ11', 'gTWII', 'gDAX', 'gUKX', 'gCAC'],
@@ -156,7 +158,7 @@
     sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,
     pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false, open: null }, addGroupId: 'g1', addQuery: '',
     update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
-    mainLayout: 'tri', view: 'board', boardTab: 'ind', flowTab: 'in', stockTab: 'in', globalTab: 'all', flowRange: 5, setQuery: '', setSec: 'sec-look', boardEdit: false, mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {}, styleOpen: false, catMenuOpen: false, recent: [], batch: { text: '', target: 'g1' },
+    mainLayout: 'tri', histMode: 'ok', histPct: 40, newsTab: 'all', newsSrc: 'all', newsFresh: 0, lhbTab: 'all', lhbSel: 0, view: 'board', boardTab: 'ind', flowTab: 'in', stockTab: 'in', globalTab: 'all', flowRange: 5, setQuery: '', setSec: 'sec-look', boardEdit: false, mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {}, styleOpen: false, catMenuOpen: false, recent: [], batch: { text: '', target: 'g1' },
     alerts: [{ id: 'a1', sym: 'sh600519', kind: 'price_ge', value: 1600, repeat: 'once', on: true }, { id: 'a2', sym: 'sh000001', kind: 'pct_le', value: -2, repeat: 'daily', on: true }, { id: 'a3', sym: 'fuAU0', kind: 'price_le', value: 780, repeat: 'once', on: false }],
   });
   const KEY = 'td-proto-v5';
@@ -324,26 +326,31 @@
   TD.restartTicker = () => { clearInterval(ticker); if (TD.state.live) ticker = setInterval(TD.tick, TD.state.prefs.refresh * 1000); };
 
   /* ---------- K 线(日 / 周 / 月)模拟 ---------- */
+  // 模拟「本地已合并好的完整历史」:日 K 约 21 年、周 K 约 21 年、月 K 约 21 年;分钟 K 受数据源限制只有近 600 根
+  const HIST_N = { day: 5200, week: 1100, month: 252 };
   TD.kline = (id, period) => {
     const key = id + period; if (klCache[key]) return klCache[key];
-    const s = TD.symbols[id]; const r = rng(hash(key)); const N = 600; const vol0 = { day: 0.012, week: 0.028, month: 0.06, m5: 0.0025, m15: 0.0042, m30: 0.006, m60: 0.0085 }[period];
-    const bars = []; let p = s.prev * (1 - 0.1 + r() * 0.05); const end = new Date(2026, 11, 11);
-    const dates = []; let d = new Date(end);
-    if (/^m\d/.test(period)) { // 分钟 K:A 股 9:30–11:30、13:00–15:00,按周期倒推
+    const s = TD.symbols[id]; const r = rng(hash(key)); const isMin = /^m\d/.test(period); const N = isMin ? 600 : HIST_N[period];
+    const vol0 = { day: 0.012, week: 0.028, month: 0.06, m5: 0.0025, m15: 0.0042, m30: 0.006, m60: 0.0085 }[period];
+    const end = new Date(2026, 11, 11); const dates = [];
+    if (isMin) { // 分钟 K:A 股 9:30–11:30、13:00–15:00,按周期倒推
       const step = Number(period.slice(1)); const slots = []; for (let m = 9 * 60 + 30 + step; m <= 11 * 60 + 30; m += step) slots.push(m); for (let m = 13 * 60 + step; m <= 15 * 60; m += step) slots.push(m);
       const day = new Date(end); const out = [];
       while (out.length < N) { if (day.getDay() !== 0 && day.getDay() !== 6) { for (let k = slots.length - 1; k >= 0; k--) { const t = new Date(day); t.setHours(Math.floor(slots[k] / 60), slots[k] % 60, 0, 0); out.push(t); } } day.setDate(day.getDate() - 1); }
       out.length = N; out.reverse(); out.forEach((t) => dates.push(t));
-    }
-    const isMin = /^m\d/.test(period); for (let i = 0; !isMin && i < N; i++) { dates.unshift(new Date(d)); if (period === 'day') { do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6); } else if (period === 'week') d.setDate(d.getDate() - 7); else d.setMonth(d.getMonth() - 1); }
+    } else { const d = new Date(end); for (let i = 0; i < N; i++) { dates.push(new Date(d)); if (period === 'day') { do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6); } else if (period === 'week') d.setDate(d.getDate() - 7); else d.setMonth(d.getMonth() - 1); } dates.reverse(); }
+    // 长期走势:从较低的起点按几何漂移走向最新价,再叠加随机波动(翻到最早的数据也是连续的)
+    const bars = []; const p0 = isMin ? s.prev * (1 - 0.04 + r() * 0.02) : s.prev * (0.18 + r() * 0.25); let p = p0; const mu = isMin ? 0 : Math.log(s.prev / p0) / N; const mean = isMin ? (s.prev - p0) / N : 0;
     for (let i = 0; i < N; i++) {
-      const o = p; const drift = (s.prev - p) * 0.02; const c = o * (1 + (r() - 0.5) * vol0 * 2 + drift / o); const hi = Math.max(o, c) * (1 + r() * vol0 * 0.5); const lo = Math.min(o, c) * (1 - r() * vol0 * 0.5);
-      bars.push({ o, h: hi, l: lo, c, v: (0.5 + r()) * 100 * (1 + Math.abs(c - o) / o * 40), t: dates[i] }); p = c;
+      const o = p; const c = isMin ? o * (1 + (r() - 0.5) * vol0 * 2) + mean + (s.prev - o) * 0.02 : o * Math.exp(mu + (r() - 0.5) * vol0 * 2); const hi = Math.max(o, c) * (1 + r() * vol0 * 0.5); const lo = Math.min(o, c) * (1 - r() * vol0 * 0.5);
+      bars.push({ o, h: hi, l: lo, c, v: (0.5 + r()) * 100 * (1 + Math.abs(c - o) / o * 40) * (isMin ? 1 : 1 + i / N), t: dates[i] }); p = c;
     }
+    // 日/周/月:用「布朗桥」修正整条走势,使倒数第二根收盘恰好等于昨收,避免末根出现突兀的跳空长阳
+    if (!isMin && N > 2) { const k = Math.log(s.prev / bars[N - 2].c); for (let i = 0; i < N - 1; i++) { const f = Math.exp(k * (i + 1) / (N - 1)); const b = bars[i]; b.o *= f; b.h *= f; b.l *= f; b.c *= f; } const lb = bars[N - 1]; lb.o = s.prev; lb.h = s.prev * (1 + vol0 * 0.4); lb.l = s.prev * (1 - vol0 * 0.4); }
     // 末根收于最新价,保证与实时行情一致
     bars[N - 1].c = TD.q[id].price; bars[N - 1].h = Math.max(bars[N - 1].h, bars[N - 1].c); bars[N - 1].l = Math.min(bars[N - 1].l, bars[N - 1].c);
-    const ma = (k) => bars.map((_, i) => (i < k - 1 ? null : bars.slice(i - k + 1, i + 1).reduce((a, b) => a + b.c, 0) / k));
-    return (klCache[key] = { bars, ma5: ma(5), ma10: ma(10), ma20: ma(20), isMin: /^m\d/.test(period) });
+    const ma = (k) => { const out = []; let sum = 0; bars.forEach((b, i) => { sum += b.c; if (i >= k) sum -= bars[i - k].c; out.push(i < k - 1 ? null : sum / k); }); return out; };
+    return (klCache[key] = { bars, ma5: ma(5), ma10: ma(10), ma20: ma(20), isMin });
   };
 
   /* ---------- 迷你走势线 ---------- */
