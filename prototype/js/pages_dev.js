@@ -13,7 +13,7 @@
       return sec('1. 分层', '', `<div class="arch">
         <div class="layer"><b>UI 视图</b><span class="m ui">tray</span><span class="m ui">flyout(Popover)</span><span class="m ui">main window</span><span class="m ui">floating</span><span class="m ui">settings</span><span class="m ui">dialogs</span><span class="m ui">charts</span></div>
         <div class="layer"><b>应用层</b><span class="m go">store.Quotes (signals)</span><span class="m go">store.Watchlist</span><span class="m go">store.Prefs</span><span class="m go">nav</span><span class="m go">hotkeys</span><span class="m go">tray controller</span><span class="m go">window controllers</span></div>
-        <div class="layer"><b>核心</b><span class="m go">sched(交易时钟/调度)</span><span class="m go">router(熔断/对冲/健康评分)</span><span class="m go">providers: tencent · sina · eastmoney · yahoo · tradingview</span><span class="m go">minute axis</span><span class="m go">kline 聚合</span><span class="m go">backup</span><span class="m go">pinyin</span></div>
+        <div class="layer"><b>核心</b><span class="m go">sched(交易时钟/调度)</span><span class="m go">router(熔断/对冲/健康评分)</span><span class="m go">providers: tencent · sina · yahoo · tradingview</span><span class="m go">minute axis</span><span class="m go">kline 聚合</span><span class="m go">backup</span><span class="m go">pinyin</span></div>
         <div class="layer"><b>平台</b><span class="m">mygo.NewTray</span><span class="m">mygo.NewFlyout</span><span class="m">mygo.GlobalShortcut</span><span class="m">mygo.Updater</span><span class="m">App.SetActivationPolicy</span><span class="m">Start at login</span><span class="m">Notifications / Dialogs</span></div></div>
         <div class="note">依赖方向:UI → 应用层 → 核心 → 平台。<b>核心层不依赖 UI</b>,可直接 <code class="k">go test</code>(复用现有 Fixtures 做表驱动测试,等同 Swift 版 Core/Data/Shared 直接编入测试包的做法)。</div>`) +
         sec('2. 目录结构(拟)', '', `<pre class="card" style="font-family:var(--mono);font-size:12px;line-height:1.7;margin:0;overflow:auto">TrendDash/
@@ -28,7 +28,7 @@
 │  │  ├─ chart/               minute.go · kline.go · sparkline.go
 │  │  └─ widget/              涨跌徽章、统计格、状态点、芯片…
 │  ├─ core/                   sched · clock · axis · kline · pinyin
-│  ├─ data/                   model/ · providers/{tencent,sina,eastmoney,yahoo,tradingview}.go · router.go
+│  ├─ data/                   model/ · providers/{tencent,sina,yahoo,tradingview}.go · router.go
 │  └─ backup/                 导入导出(兼容 1.x JSON)
 ├─ testdata/                  复用现版 Fixtures(tencent/sina/em/yahoo 样本)
 └─ prototype/                 本原型站(设计依据,保留在仓库)</pre>`) +
