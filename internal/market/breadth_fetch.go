@@ -67,10 +67,10 @@ func (c *sinaClient) discoverHQPages(ctx context.Context) (int, error) {
 	return last, nil
 }
 
-func (c *sinaClient) fetchBreadth(ctx context.Context, now time.Time) (Breadth, error) {
+func (c *sinaClient) fetchHQSnapshot(ctx context.Context, now time.Time) (Breadth, []quoteLite, error) {
 	pages, err := c.discoverHQPages(ctx)
 	if err != nil {
-		return Breadth{}, err
+		return Breadth{}, nil, err
 	}
 
 	type pageRes struct {
@@ -129,7 +129,7 @@ func (c *sinaClient) fetchBreadth(ctx context.Context, now time.Time) (Breadth, 
 		}
 	}
 	if int(fails.Load()) > breadthMaxFail {
-		return Breadth{}, fmt.Errorf("%w: 失败页 %d", ErrBreadthIncomplete, fails.Load())
+		return Breadth{}, nil, fmt.Errorf("%w: 失败页 %d", ErrBreadthIncomplete, fails.Load())
 	}
 
 	var merged []quoteLite
@@ -142,5 +142,10 @@ func (c *sinaClient) fetchBreadth(ctx context.Context, now time.Time) (Breadth, 
 	}
 	out := AggregateBreadth(merged)
 	out.UpdatedAt = now
-	return out, nil
+	return out, merged, nil
+}
+
+func (c *sinaClient) fetchBreadth(ctx context.Context, now time.Time) (Breadth, error) {
+	b, _, err := c.fetchHQSnapshot(ctx, now)
+	return b, err
 }

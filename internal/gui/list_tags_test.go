@@ -8,7 +8,7 @@ import (
 )
 
 func TestPrimaryListTagLabel(t *testing.T) {
-	ts := []tags.Tag{{ID: "trend_up", Name: "上升趋势"}, {ID: "macd_gold", Name: "MACD金叉"}}
+	ts := []tags.Tag{{ID: "trend", Name: "上升趋势"}, {ID: "macd_gold", Name: "MACD金叉"}}
 	if got := primaryListTagLabel(ts); got != "MACD金叉" {
 		t.Fatalf("应跳过趋势类标签,得到 %q", got)
 	}

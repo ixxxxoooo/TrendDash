@@ -132,6 +132,8 @@ type Model struct {
 	// NewsUnread 快讯未读条数(分类栏角标)。
 	NewsUnread *ui.Signal[int]
 	tagList    *listTagStore
+	// nav 主窗口的前进 / 后退历史(主窗口创建时初始化)。
+	nav *navHistory
 	// SettingsJump 设置页待滚动到的分区 id(消费后清空)。
 	SettingsJump *ui.Signal[string]
 
@@ -155,6 +157,11 @@ type Model struct {
 
 	// boardActive 主窗口当前是否停在看板(由界面线程写入,刷新协程读取;不能直接读 View 信号)。
 	boardActive atomic.Bool
+	// detailEnv 打开着的个股详情数量:详情底部的大盘环境 / 全球联动需要额外的指数行情。
+	detailEnv atomic.Int32
+	// idxDaily 看板「两市成交」用的指数日 K(只在看板刷新协程里访问)。
+	idxDaily     *indexDailyReader
+	idxDailyOnce sync.Once
 	// 当前可见窗口数,供刷新调度判断「有无界面在看」。
 	visible atomic.Int32
 	// 合并行情变更通知:一帧内多次 Notify 只切一次线程。
@@ -418,6 +425,13 @@ func (m *Model) allSymbols() []data.Symbol {
 	if m.boardActive.Load() {
 		for _, sym := range m.boardQuoteSymbols() {
 			add(sym)
+		}
+	}
+	if m.detailEnv.Load() > 0 {
+		for _, full := range detailEnvSymbols() {
+			if sym, ok := data.ParseSymbol(full); ok {
+				add(sym)
+			}
 		}
 	}
 	return out

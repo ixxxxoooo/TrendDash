@@ -138,7 +138,7 @@ func TestEffectiveCatStyle(t *testing.T) {
 func TestPrefsSchema3Migration(t *testing.T) {
 	old := PrefsData{Schema: 2, RefreshInterval: 5, MenuBarLabel: LabelName, TrayContent: TrayContentSymbol, TrayMetric: TrayMetricPricePct, TrayArrow: true, FloatingStyle: StyleList, FloatingOpacity: .85}
 	normalizePrefs(&old)
-	if old.Schema != 4 || !old.SmartCats || !old.AlertsOn || !old.SessionMark || old.CatStyle != CatFull {
+	if old.Schema != 5 || !old.SmartCats || !old.AlertsOn || !old.SessionMark || old.CatStyle != CatFull {
 		t.Fatalf("schema 3 默认值未写入: %+v", old)
 	}
 	if old.MenuBarLabel != LabelName || !old.TrayArrow {

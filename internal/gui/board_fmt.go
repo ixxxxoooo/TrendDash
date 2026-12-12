@@ -70,3 +70,27 @@ func sumBoardAmount(b market.Breadth) float64 {
 	}
 	return s
 }
+
+// fillCols 按个数计算列数,铺满每一行(与 prototype pages_market.js 一致)。
+func fillCols(n int) int {
+	if n <= 0 {
+		return 1
+	}
+	best, bc := 4, 1_000_000_000
+	for _, c := range []int{6, 5, 4, 3} {
+		if c > n {
+			continue
+		}
+		rows := (n + c - 1) / c
+		blank := rows*c - n
+		cost := blank*2 + rows
+		if cost < bc {
+			bc = cost
+			best = c
+		}
+	}
+	if best > n {
+		return n
+	}
+	return best
+}

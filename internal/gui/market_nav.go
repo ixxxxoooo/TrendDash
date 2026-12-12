@@ -15,12 +15,13 @@ type marketEntry struct {
 var marketEntries = []marketEntry{
 	{ViewBoard, "看板", "chart"},
 	{ViewNews, "快讯", "news"},
+	{ViewLimit, "涨跌停", "bolt"},
 	{ViewLHB, "龙虎榜", "rank"},
 }
 
 func (m *Model) inMarketView() bool {
 	switch m.View.Get() {
-	case ViewBoard, ViewNews, ViewLHB:
+	case ViewBoard, ViewNews, ViewLimit, ViewLHB:
 		return true
 	default:
 		return false

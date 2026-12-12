@@ -898,8 +898,6 @@ func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHo
 			}
 		} else if kc, ok := c.(*klineChart); ok {
 			tips = kc.klineTip(hover, pal)
-		} else if k5, ok := c.(*klineFiveDayChart); ok {
-			tips = k5.inner.klineTip(hover, pal)
 		} else {
 			tips = c.tooltip(hover, pal)
 		}

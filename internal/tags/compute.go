@@ -47,7 +47,7 @@ func Compute(bars []data.KLineBar, o Options) []Tag {
 	ma10 := SMA(closes, 10)
 	ma20 := SMA(closes, 20)
 	dif, dea, _ := MACD(closes)
-	k, _, j := KDJ(bars)
+	k, kd, j := KDJ(bars)
 	rsi := RSI(closes, 14)
 	bu, _, bl := BOLL(closes, 20, 2)
 
@@ -120,18 +120,18 @@ func Compute(bars []data.KLineBar, o Options) []Tag {
 	}
 
 	// MACD 金叉 / 死叉(近 3 根,先命中者优先)
-	for k := 0; k < macdLookback; k++ {
-		i := last - k
+	for ago := 0; ago < macdLookback; ago++ {
+		i := last - ago
 		if i < 1 {
 			break
 		}
 		if dif[i-1] <= dea[i-1] && dif[i] > dea[i] {
 			dayNote := "今日"
-			if k > 0 {
-				dayNote = itoa(k) + " 个交易日前"
+			if ago > 0 {
+				dayNote = itoa(ago) + " 个交易日前"
 			}
 			add("macd", Tag{
-				ID: macdID("gold", k), Name: macdName("金叉", k), Tone: ToneUp, Group: "动量",
+				ID: crossID("macd", "gold", ago), Name: crossName("MACD", "金叉", ago), Tone: ToneUp, Group: "动量",
 				Why: "DIF(" + fmt2(dif[i]) + ")在 " + dayNote + "上穿 DEA(" + fmt2(dea[i]) + ")。",
 				How: "零轴上方的金叉更有参考价值;横盘时容易是假信号。",
 			})
@@ -139,13 +139,80 @@ func Compute(bars []data.KLineBar, o Options) []Tag {
 		}
 		if dif[i-1] >= dea[i-1] && dif[i] < dea[i] {
 			dayNote := "今日"
-			if k > 0 {
-				dayNote = itoa(k) + " 个交易日前"
+			if ago > 0 {
+				dayNote = itoa(ago) + " 个交易日前"
 			}
 			add("macd", Tag{
-				ID: macdID("dead", k), Name: macdName("死叉", k), Tone: ToneDown, Group: "动量",
+				ID: crossID("macd", "dead", ago), Name: crossName("MACD", "死叉", ago), Tone: ToneDown, Group: "动量",
 				Why: "DIF(" + fmt2(dif[i]) + ")在 " + dayNote + "下穿 DEA(" + fmt2(dea[i]) + ")。",
 				How: "零轴下方的死叉说明空头动能更强;结合成交量确认。",
+			})
+			break
+		}
+	}
+
+	// KDJ 金叉 / 死叉(近 3 根,与超买超卖可同时出现)
+	for ago := 0; ago < macdLookback; ago++ {
+		i := last - ago
+		if i < 1 {
+			break
+		}
+		if k[i-1] <= kd[i-1] && k[i] > kd[i] {
+			dayNote := "今日"
+			if ago > 0 {
+				dayNote = itoa(ago) + " 个交易日前"
+			}
+			add("kdj", Tag{
+				ID: crossID("kdj", "gold", ago), Name: crossName("KDJ", "金叉", ago), Tone: ToneUp, Group: "动量",
+				Why: "K(" + fmt1(k[i]) + ")在 " + dayNote + "上穿 D(" + fmt1(kd[i]) + ")。",
+				How: "低位(K<30)的金叉更有参考价值;高位金叉容易钝化。",
+			})
+			break
+		}
+		if k[i-1] >= kd[i-1] && k[i] < kd[i] {
+			dayNote := "今日"
+			if ago > 0 {
+				dayNote = itoa(ago) + " 个交易日前"
+			}
+			add("kdj", Tag{
+				ID: crossID("kdj", "dead", ago), Name: crossName("KDJ", "死叉", ago), Tone: ToneDown, Group: "动量",
+				Why: "K(" + fmt1(k[i]) + ")在 " + dayNote + "下穿 D(" + fmt1(kd[i]) + ")。",
+				How: "高位(K>70)的死叉更值得警惕;低位死叉往往是下跌末段。",
+			})
+			break
+		}
+	}
+
+	// 均线金叉 / 死叉 MA5 与 MA10(近 3 根)
+	for ago := 0; ago < macdLookback; ago++ {
+		i := last - ago
+		if i < 1 {
+			break
+		}
+		if math.IsNaN(ma5[i-1]) || math.IsNaN(ma10[i-1]) || math.IsNaN(ma5[i]) || math.IsNaN(ma10[i]) {
+			continue
+		}
+		if ma5[i-1] <= ma10[i-1] && ma5[i] > ma10[i] {
+			dayNote := "今日"
+			if ago > 0 {
+				dayNote = itoa(ago) + " 个交易日前"
+			}
+			add("macross", Tag{
+				ID: crossID("macross", "gold", ago), Name: crossName("均线", "金叉", ago), Tone: ToneUp, Group: "趋势",
+				Why: "MA5(" + fmt2(ma5[i]) + ")在 " + dayNote + "上穿 MA10(" + fmt2(ma10[i]) + ")。",
+				How: "短期均线上穿中期均线说明短线转强;震荡市里假信号多。",
+			})
+			break
+		}
+		if ma5[i-1] >= ma10[i-1] && ma5[i] < ma10[i] {
+			dayNote := "今日"
+			if ago > 0 {
+				dayNote = itoa(ago) + " 个交易日前"
+			}
+			add("macross", Tag{
+				ID: crossID("macross", "dead", ago), Name: crossName("均线", "死叉", ago), Tone: ToneDown, Group: "趋势",
+				Why: "MA5(" + fmt2(ma5[i]) + ")在 " + dayNote + "下穿 MA10(" + fmt2(ma10[i]) + ")。",
+				How: "短线转弱的提示,要结合 MA20 位置判断。",
 			})
 			break
 		}
@@ -232,10 +299,15 @@ func Compute(bars []data.KLineBar, o Options) []Tag {
 		if v5 > 0 {
 			vr := bars[last].Volume / v5
 			if vr > volHighRatio {
+				upDay := bars[last].Close >= bars[last].Open
+				name, tone := "放量下跌", ToneDown
+				if upDay {
+					name, tone = "放量上涨", ToneUp
+				}
 				add("vol", Tag{
-					ID: "vol_up", Name: "放量", Tone: ToneUp, Group: "量能",
+					ID: "vol_up", Name: name, Tone: tone, Group: "量能",
 					Why: "今日成交量是前 5 日均量的 " + fmt2(vr) + " 倍。",
-					How: "放量上涨更健康;放量滞涨/下跌要小心。",
+					How: "放量上涨更健康;放量下跌/放量滞涨要小心。",
 				})
 			} else if vr < volLowRatio {
 				add("vol", Tag{
@@ -314,12 +386,26 @@ func Compute(bars []data.KLineBar, o Options) []Tag {
 
 func rulePriority(rule string) int {
 	switch rule {
-	case "trend":
-		return 0
 	case "limit":
-		return 1
+		return 0
 	case "lhb":
+		return 1
+	case "vol":
 		return 2
+	case "macd", "kdj", "macross":
+		return 3
+	case "ma":
+		return 4
+	case "ma20", "high":
+		return 5
+	case "boll":
+		return 6
+	case "rsi":
+		return 7
+	case "streak":
+		return 8
+	case "trend":
+		return 9
 	default:
 		return 9
 	}
@@ -397,18 +483,18 @@ func minIn(a []float64) float64 {
 	return m
 }
 
-func macdID(kind string, daysAgo int) string {
+func crossID(rule, kind string, daysAgo int) string {
 	if daysAgo == 0 {
-		return "macd_" + kind
+		return rule + "_" + kind
 	}
-	return "macd_" + kind + "_" + itoa(daysAgo)
+	return rule + "_" + kind + "_" + itoa(daysAgo)
 }
 
-func macdName(cn string, daysAgo int) string {
+func crossName(prefix, cn string, daysAgo int) string {
 	if daysAgo == 0 {
-		return "MACD" + cn
+		return prefix + cn
 	}
-	return "MACD" + cn
+	return prefix + cn + "(" + itoa(daysAgo) + "日前)"
 }
 
 func ma20ID(kind string, daysAgo int) string {

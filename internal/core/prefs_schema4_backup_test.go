@@ -15,7 +15,7 @@ func Test导入旧偏好补全Schema4默认(t *testing.T) {
 	})
 	p.applyImportedSettings(BackupSettings{RefreshInterval: ptrInt(10)})
 	got := p.Get()
-	if got.Schema != 4 || got.RefreshInterval != 10 {
+	if got.Schema != 5 || got.RefreshInterval != 10 {
 		t.Fatalf("schema/interval: %+v", got)
 	}
 	if got.HomeView != "board" || !got.HistAuto || !got.TagsOn || got.NewsRefresh != 30 {

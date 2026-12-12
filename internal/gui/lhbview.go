@@ -143,10 +143,24 @@ func (m *Model) lhbView(c *ui.Context) {
 	})
 }
 
+// 龙虎榜表格的列:表头与每一行必须共用同一组列宽,否则会错位。
+const (
+	lhbWClose = 56
+	lhbWChg   = 62
+	lhbWAmt   = 62
+	lhbWNet   = 66
+)
+
+var (
+	// 股票列与上榜原因列按比例伸缩,但基准宽度与最小宽度在表头 / 行里完全一致。
+	lhbColName   = []s.Attr{s.Grow(1.1), s.Basis(110), s.MinWidth(96)}
+	lhbColReason = []s.Attr{s.Grow(1.7), s.Basis(120), s.MinWidth(100)}
+)
+
 func (m *Model) lhbHead() {
 	ui.Column().Style(s.MarginBottom(12), s.Gap(4)).Children(func() {
 		ui.Text("龙虎榜").Style(s.FontSize(22), s.FontWeight(s.Bold))
-		ui.Text("每个交易日收盘后更新 · 新浪 · 备选同花顺").Style(s.FontSize(11.5), s.TextColor(colT2))
+		ui.Text("每个交易日收盘后更新 · 新浪 · 备选同花顺 · 单击看席位,双击跳到行情").Style(s.FontSize(11.5), s.TextColor(colT2))
 	})
 }
 
@@ -229,28 +243,36 @@ func (m *Model) lhbBody(c *ui.Context, st *lhbViewState) {
 				e := e
 				key := lhbEntryKey(e)
 				sel := st.sel.Peek() == key
-				ui.ButtonBase().Label(e.Name).OnClick(func() { st.sel.Set(key) }).Style(
+				ui.ButtonBase().Label(e.Name).OnClick(func() { st.sel.Set(key) }).OnPointer(func(ev ui.PointerEvent) {
+					// 双击一行:跳到该股票的行情详情(单击只切换右侧席位)。
+					if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 && e.Full != "" {
+						m.pickSymbol(e.Full)
+					}
+				}).Style(
 					s.Width(s.Fill), s.Padding(2, 8), s.Radius(8), s.Cursor(s.CursorDefault), fadeColors,
 					s.Hover(s.Background(colHover)),
 					s.When(func() bool { return sel }, s.Background(colAccentSoft)),
 				).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.FontSize(12)).Children(func() {
-						ui.Column().Style(s.Grow(1.1), s.Basis(100), s.MinWidth(80)).Children(func() {
+						ui.Column().Style(lhbColName...).Children(func() {
 							ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 								ui.Text(e.Name).Style(s.FontWeight(s.Semibold), s.SingleLine(true))
 								if e.Full != "" && watch[e.Full] {
 									ui.Text("自选").Style(s.FontSize(9.5), s.PaddingX(5), s.Radius(4), s.Background(colAccentSoft), s.TextColor(colAccent))
 								}
 							})
-							ui.Text(e.Code).Style(s.FontSize(10.5), s.TextColor(colT2), tnum)
+							ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+								ui.Text(e.Code).Style(s.FontSize(10.5), s.TextColor(colT2), tnum)
+								boardChip(e.Code, true)
+							})
 						})
-						ui.Text(fmtPrice(e.Close, 2)).Style(s.Width(56), tnum, s.TextAlign(s.End))
-						ui.Text(fmtPercent(e.ChangePct)).Style(s.Width(62), tnum, s.TextAlign(s.End),
+						ui.Text(fmtPrice(e.Close, 2)).Style(s.Width(lhbWClose), tnum, s.TextAlign(s.End))
+						ui.Text(fmtPercent(e.ChangePct)).Style(s.Width(lhbWChg), tnum, s.TextAlign(s.End),
 							s.TextColor(m.trendColorOr(trendOfDiff(e.ChangePct, 0.005), colT2)))
-						ui.Text(fmtLhbWan(e.TurnoverAmount)).Style(s.Width(62), tnum, s.TextAlign(s.End))
-						ui.Text(fmtLhbWanYi(e.NetBuy)).Style(s.Width(66), tnum, s.TextAlign(s.End),
+						ui.Text(fmtLhbWan(e.TurnoverAmount)).Style(s.Width(lhbWAmt), tnum, s.TextAlign(s.End))
+						ui.Text(fmtLhbWanYi(e.NetBuy)).Style(s.Width(lhbWNet), tnum, s.TextAlign(s.End),
 							s.TextColor(m.trendColorOr(trendOfDiff(e.NetBuy, 0), colT2)))
-						ui.Text(e.Reason).Style(s.Grow(1.7), s.FontSize(10.5), s.TextColor(colT2), s.LineHeight(1.35))
+						ui.Text(e.Reason).Style(lhbColReason...).Style(s.FontSize(10.5), s.TextColor(colT2), s.LineHeight(1.35))
 					})
 				})
 			}
@@ -263,12 +285,12 @@ func (m *Model) lhbBody(c *ui.Context, st *lhbViewState) {
 
 func (m *Model) lhbTableHeader() {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(2, 8), s.FontSize(10.5), s.TextColor(colT3), s.MinHeight(24)).Children(func() {
-		ui.Text("股票").Style(s.Grow(1.1))
-		ui.Text("收盘价").Style(s.Width(56), s.TextAlign(s.End))
-		ui.Text("涨跌幅").Style(s.Width(62), s.TextAlign(s.End))
-		ui.Text("成交额").Style(s.Width(62), s.TextAlign(s.End))
-		ui.Text("净买入").Style(s.Width(66), s.TextAlign(s.End))
-		ui.Text("上榜原因").Style(s.Grow(1.7))
+		ui.Text("股票").Style(lhbColName...)
+		ui.Text("收盘价").Style(s.Width(lhbWClose), s.TextAlign(s.End))
+		ui.Text("涨跌幅").Style(s.Width(lhbWChg), s.TextAlign(s.End))
+		ui.Text("成交额").Style(s.Width(lhbWAmt), s.TextAlign(s.End))
+		ui.Text("净买入").Style(s.Width(lhbWNet), s.TextAlign(s.End))
+		ui.Text("上榜原因").Style(lhbColReason...)
 	})
 }
 

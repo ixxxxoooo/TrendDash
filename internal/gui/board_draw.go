@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"math"
 
 	s "github.com/egoist/mygo/style"
@@ -117,6 +118,42 @@ func dvBar(m *Model, v, max float64, h float32) ui.Element {
 			p.Fill(ui.Rect{X: mid - w, Y: r.Y, W: w, H: h}, pal.down, h/2)
 		} else if v > 0 {
 			p.Fill(ui.Rect{X: mid, Y: r.Y, W: w, H: h}, pal.up, h/2)
+		}
+	})
+}
+
+// amt5Bars 近 5 日成交额 + 今日小柱。
+func amt5Bars(m *Model, turn market.TurnoverInsight) {
+	bars := turn.Bars5
+	mx := turn.Today
+	for _, b := range bars {
+		if b.Value > mx {
+			mx = b.Value
+		}
+	}
+	if mx <= 0 {
+		mx = 1
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Gap(4), s.Align(s.End), s.MarginBottom(8)).Children(func() {
+		for _, b := range bars {
+			b := b
+			h := float32(6)
+			if mx > 0 {
+				h = float32(math.Max(6, b.Value/mx*30))
+			}
+			bg := colChip
+			if b.Today {
+				bg = colAccent
+			}
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+				ui.Text(func() string {
+					if b.Today {
+						return fmt.Sprintf("%.2f", b.Value/10000)
+					}
+					return ""
+				}).Style(s.FontSize(9), s.TextColor(colT3), tnum)
+				ui.Box().Style(s.Width(s.Fill), s.Height(h), s.Radius(2), s.Background(bg))
+			})
 		}
 	})
 }

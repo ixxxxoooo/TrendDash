@@ -200,8 +200,11 @@ func TestComputeSortAndMax(t *testing.T) {
 	if len(got) > 3 {
 		t.Fatalf("Max=3 应截断,得 %d", len(got))
 	}
-	if got[0].ID != "trend" {
-		t.Fatalf("趋势应排第一,得 %s", got[0].ID)
+	if got[0].ID != "zt" {
+		t.Fatalf("涨停应排第一,得 %s", got[0].ID)
+	}
+	if len(got) >= 2 && got[1].ID != "lhb" {
+		t.Fatalf("龙虎榜应排第二,得 %s", got[1].ID)
 	}
 }
 
@@ -229,8 +232,40 @@ func TestAllTagsWhyHow(t *testing.T) {
 }
 
 func TestRuleCatalog(t *testing.T) {
-	if len(tags.AllRules) != 12 {
-		t.Fatalf("AllRules 应为 12 条,得 %d", len(tags.AllRules))
+	if len(tags.AllRules) != 13 {
+		t.Fatalf("AllRules 应为 13 条,得 %d", len(tags.AllRules))
+	}
+	if tags.AllRules[0].ID != "vol" || tags.AllRules[len(tags.AllRules)-1].ID != "trend" {
+		t.Fatalf("AllRules 顺序不对: 首=%s 尾=%s", tags.AllRules[0].ID, tags.AllRules[len(tags.AllRules)-1].ID)
+	}
+}
+
+func TestRulePrioritySort(t *testing.T) {
+	b := rampBars(260, 2, 0.05, 4000)
+	last := &b[len(b)-1]
+	last.Volume = 9000
+	last.Close = last.Open + 0.5
+	got := tags.Compute(b, tags.Options{LimitUp: true, OnLHB: true})
+	if len(got) < 3 {
+		t.Fatalf("样本标签过少: %v", ids(got))
+	}
+	if got[0].ID != "zt" || got[1].ID != "lhb" {
+		t.Fatalf("limit/lhb 优先,得 %v", ids(got))
+	}
+	volIdx, trendIdx := -1, -1
+	for i, tg := range got {
+		if tg.ID == "vol_up" {
+			volIdx = i
+		}
+		if tg.ID == "trend" {
+			trendIdx = i
+		}
+	}
+	if volIdx < 0 || trendIdx < 0 {
+		t.Fatalf("应有放量与趋势: %v", ids(got))
+	}
+	if volIdx > trendIdx {
+		t.Fatalf("放量应排在趋势前: vol@%d trend@%d", volIdx, trendIdx)
 	}
 }
 

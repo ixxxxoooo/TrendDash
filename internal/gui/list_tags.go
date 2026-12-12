@@ -222,7 +222,7 @@ func (m *Model) tagToneColor(t tags.Tone) func() s.Color {
 
 func primaryListTagLabel(ts []tags.Tag) string {
 	for _, t := range ts {
-		if t.ID == "trend_up" || t.ID == "trend_down" {
+		if t.ID == "trend" || t.ID == "trend_up" || t.ID == "trend_down" {
 			continue
 		}
 		name := t.Name
@@ -236,7 +236,7 @@ func primaryListTagLabel(ts []tags.Tag) string {
 
 func primaryListTagTone(ts []tags.Tag) tags.Tone {
 	for _, t := range ts {
-		if t.ID == "trend_up" || t.ID == "trend_down" {
+		if t.ID == "trend" || t.ID == "trend_up" || t.ID == "trend_down" {
 			continue
 		}
 		return t.Tone

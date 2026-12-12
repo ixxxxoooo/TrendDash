@@ -105,6 +105,7 @@ func (m *Model) MainWindowView() func() {
 		})
 		ui.OnCleanup(func() { m.boardActive.Store(false) })
 		m.mainShortcuts(c, st)
+		m.setupNav(st)
 
 		c.Root().Style(s.Background(s.Transparent), s.TextColor(colT1))
 		// 设置打开时占满整个窗口(左侧设置导航 + 右侧内容),关闭后回到三栏主界面。
@@ -120,10 +121,12 @@ func (m *Model) mainBody(c *ui.Context, st *mainState, vib ui.Reader[bool], acti
 			switch style {
 			case core.CatFull:
 				m.catColumn(c, st, vib, active)
-				m.listColumn(c, st, style, false, active)
+				// 看板 / 快讯 / 涨跌停 / 龙虎榜没有「标的列表」,右侧整块都是内容区(两栏);
+				// 只有切到分组 / 智能分类时才出现中间的列表栏(三栏)。
+				ui.Show(func() bool { return !m.inMarketView() }, func() { m.listColumn(c, st, style, false, active) })
 			case core.CatRail:
 				m.railColumn(c, st, vib, active)
-				m.listColumn(c, st, style, false, active)
+				ui.Show(func() bool { return !m.inMarketView() }, func() { m.listColumn(c, st, style, false, active) })
 			default: // 分类条 / 仅标题
 				m.tabsColumn(c, st, style, vib, active)
 			}
@@ -135,6 +138,7 @@ func (m *Model) mainBody(c *ui.Context, st *mainState, vib ui.Reader[bool], acti
 				s.PaddingX(20), s.FontSize(13), s.FontWeight(s.Semibold),
 			).Children(func() {
 				iconBtn("sidebar", "收起 / 展开分类栏 (⌥⌘S)", func() bool { return m.PrefsSig.Get().CatCollapsed }, m.toggleCollapse)
+				m.navButtons(st)
 				styleBtn := iconBtn("grid", "分类栏样式与汇总", st.styleOpen.Get, func() { st.styleOpen.Update(func(b bool) bool { return !b }) })
 				ui.Popover(styleBtn, st.styleOpen, func(panel ui.Element) {
 					panel.Style(s.Width(250), s.Padding(6), s.Radius(10), s.Gap(1))
@@ -150,6 +154,8 @@ func (m *Model) mainBody(c *ui.Context, st *mainState, vib ui.Reader[bool], acti
 							m.boardView(c)
 						case ViewNews:
 							m.newsView(c)
+						case ViewLimit:
+							m.limitView(c)
 						case ViewLHB:
 							m.lhbView(c)
 						default:
@@ -387,7 +393,10 @@ func (m *Model) listRow(c *ui.Context, st *mainState, itemID string, canDrag boo
 				})
 				m.listRowTag(it.Symbol)
 			})
-			ui.Text(it.Symbol.DisplayCode()).Style(s.FontSize(10.5), tnum, s.TextColor(fgSel(func() s.Color { return colT2 })))
+			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+				ui.Text(it.Symbol.DisplayCode()).Style(s.FontSize(10.5), tnum, s.TextColor(fgSel(func() s.Color { return colT2 })))
+				boardChipFor(it.Symbol, true)
+			})
 		})
 		ui.Column().Style(s.Align(s.End), s.NoShrink(true)).Children(func() {
 			ui.Text(m.quoteText(q, fPrice)).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.LineHeight(1.25), tnum,

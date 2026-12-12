@@ -22,6 +22,7 @@ var iconBodies = map[string]string{
 	"windows":    `<rect x="8" y="8" width="13" height="11" rx="2"/><path d="M5 15V7a2 2 0 0 1 2-2h8"/>`,
 	"star":       `<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9-4.3-4.1 5.9-.8z"/>`,
 	"chevr":      `<path d="m9 6 6 6-6 6"/>`,
+	"chevl":      `<path d="m15 6-6 6 6 6"/>`,
 	"chevd":      `<path d="m6 9 6 6 6-6"/>`,
 	"check":      `<path d="m5 12.5 4.5 4.5L19 7.5"/>`,
 	"trash":      `<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>`,

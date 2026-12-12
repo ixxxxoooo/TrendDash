@@ -117,6 +117,9 @@ func TestNewsPickSymbol(t *testing.T) {
 	m.bumpNews()
 	m.View.Set(ViewNews)
 	settle(tt)
+	// 市场视图没有左侧标的列表了,关联标的 chip 在快讯列表底部:先滚到那里。
+	tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 3000)
+	settle(tt)
 	if err := tt.Click("贵州茅台"); err != nil {
 		t.Fatal(err)
 	}
@@ -190,5 +193,36 @@ func TestNewsNotifyQuietNight(t *testing.T) {
 	out := m.filterNewsNotify([]news.Item{normal, imp}, night)
 	if len(out) != 1 || out[0].ID != "b" {
 		t.Fatalf("夜间应只保留重要, %+v", out)
+	}
+}
+
+// 龙虎榜:表头与每一行的列必须左对齐(之前表头少了 Basis / MinWidth 导致错位),
+// 双击一行要跳到该股票的行情详情。
+func TestLHBColumnsAlignedAndDoubleClickJump(t *testing.T) {
+	m, tt, _ := newNewsLHBTester(t)
+	m.View.Set(ViewLHB)
+	settle(tt)
+	head, ok1 := tt.Find("股票")
+	row, ok2 := tt.Find("中兴通讯")
+	if !ok1 || !ok2 {
+		t.Fatalf("找不到表头或行: %v %v", ok1, ok2)
+	}
+	// 行是一个带 8pt 内边距的按钮,Find 返回的是按钮外框;列内文字的左缘 = 外框 + 8,与表头(同样 8pt 内边距)对齐。
+	if d := head.X - (row.X + 8); d > 1.5 || d < -1.5 {
+		t.Errorf("「股票」列表头与行左缘错位 %.1f(表头 %.1f,行 %.1f)", d, head.X, row.X+8)
+	}
+	hr, ok3 := tt.Find("上榜原因")
+	if !ok3 {
+		t.Fatal("找不到「上榜原因」")
+	}
+	if rr, ok := tt.Find("日涨幅偏离值达7%的证券"); ok {
+		if d := hr.X - rr.X; d > 1.5 || d < -1.5 {
+			t.Errorf("「上榜原因」列错位 %.1f", d)
+		}
+	}
+	tt.ClickCount(row.Center(), 2)
+	settle(tt)
+	if m.View.Get() != ViewList || m.Sel.Get() == "" {
+		t.Fatalf("双击应跳到行情详情 view=%q sel=%q", m.View.Get(), m.Sel.Get())
 	}
 }

@@ -24,9 +24,14 @@ const (
 
 // detailBottomPanels 详情页图表下方:资金流向 + 大盘环境(原型 dextra)。
 func (m *Model) detailBottomPanels(sym data.Symbol, q *ui.Signal[QuoteVM], flowSt *ui.Signal[loadState], flowData *ui.Signal[market.StockFlow], flowRetry *ui.Signal[int], breadthVM *ui.Signal[breadthVM]) {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.MarginTop(4)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.MarginTop(4), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-			m.stockFlowPanel(sym, flowSt, flowData, flowRetry)
+			if market.SupportsStockFlow(sym) {
+				m.stockFlowPanel(sym, flowSt, flowData, flowRetry)
+			} else {
+				// 指数 / 期货没有个股资金流向:不放一块写着「暂无」的空面板,改放全球联动,两块并排填满。
+				m.globalLinkPanel(sym)
+			}
 		})
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 			m.marketEnvPanel(sym, q, breadthVM)
@@ -34,8 +39,43 @@ func (m *Model) detailBottomPanels(sym data.Symbol, q *ui.Signal[QuoteVM], flowS
 	})
 }
 
+// detailLinkIDs 「全球联动」面板里展示的海外与港股指数。
+var detailLinkIDs = []string{"fu100.HSI", "fu100.DJIA", "fu100.NDX", "fu100.SPX", "fu100.N225", "fu100.KS11", "fu100.GDAXI"}
+
+// detailEnvSymbols 详情页底部「大盘环境 / 全球联动」需要的行情代码,详情打开期间由刷新协程一并取回。
+func detailEnvSymbols() []string {
+	return append([]string{"sh000001", "sz399001", "sz399006", "sh000300"}, detailLinkIDs...)
+}
+
+func (m *Model) globalLinkPanel(sym data.Symbol) {
+	self := sym.Full()
+	bottomPanel("全球联动", "新浪 · 腾讯", func() {
+		ui.Column().Style(s.Gap(6)).Children(func() {
+			for _, full := range detailLinkIDs {
+				if full == self {
+					continue
+				}
+				if _, ok := data.ParseSymbol(full); !ok {
+					continue
+				}
+				full := full
+				q := m.Quote(full)
+				ui.ButtonBase().Label(boardPresetName(full)).OnClick(func() { m.pickSymbol(full) }).Style(
+					s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingY(2), s.Radius(4), s.Hover(s.Background(colHover)),
+				).Children(func() {
+					ui.Text(boardPresetName(full)).Style(s.FontSize(11.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					ui.Text(m.quoteText(q, fPrice)).Style(s.FontSize(11.5), tnum)
+					ui.Text(m.quoteText(q, fPct)).Style(s.FontSize(11.5), tnum, s.TextColor(m.quoteColorOr(q, fPct, colT1)), s.MinWidth(72), s.TextAlign(s.End))
+				})
+			}
+		})
+		ui.Text("各市场开收盘时间不同,已收盘的指数显示上一交易日收盘数据。").Style(s.FontSize(10.5), s.TextColor(colT3), s.MarginTop(4))
+	})
+}
+
 func bottomPanel(title, sub string, body func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Background(colCard), s.Radius(12), s.Padding(14), s.Gap(8), s.FontSize(12)).Children(func() {
+	// Grow(1) + MinHeight:左右两块等高,没有数据时也不会缩成一条细线,上下不留难看的空白。
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(168), s.Background(colCard), s.Radius(12), s.Padding(14), s.Gap(8), s.FontSize(12)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Baseline), s.Gap(8)).Children(func() {
 			ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			if sub != "" {

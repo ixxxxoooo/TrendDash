@@ -10,6 +10,7 @@ const (
 	ViewList  = ""      // 标的详情
 	ViewBoard = "board" // 市场看板
 	ViewNews  = "news"  // 快讯
+	ViewLimit = "limit" // 涨跌停(涨停板 / 跌停板 / 炸板)
 	ViewLHB   = "lhb"   // 龙虎榜
 )
 

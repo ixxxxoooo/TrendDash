@@ -14,9 +14,9 @@ func (m *Model) boardView(c *ui.Context) {
 	m.Sched.RefreshOnDemand()
 	m.Sched.Reschedule()
 
-	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1000), s.AlignSelf(s.Center)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8), s.MarginBottom(12)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Basis(0), s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Start)).Children(func() {
 				ui.Text("市场看板").Style(s.FontSize(22), s.FontWeight(s.Bold))
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.FontSize(11.5), s.TextColor(colT2), s.MarginTop(4)).Children(func() {
 					ui.Text(func() string { return m.boardAShareSession() })
@@ -41,7 +41,7 @@ func (m *Model) boardView(c *ui.Context) {
 
 		ui.Dynamic(func() {
 			m.PrefsSig.Get()
-			m.UpColor.Get() // 红涨绿跌切换时重绘
+			m.UpColor.Get()
 			m.DownColor.Get()
 			st.snap.Get()
 			st.busy.Get()
@@ -52,34 +52,61 @@ func (m *Model) boardView(c *ui.Context) {
 			st.rankHideETF.Get()
 			mods := m.PrefsSig.Get().BoardMods
 			for _, id := range boardModOrder {
-				if !boardModOn(mods, id) {
+				if id == "commodity" {
+					continue
+				}
+				if !boardModOn(mods, id) && id != "rank" {
 					continue
 				}
 				switch id {
 				case "aidx":
-					m.boardModAIdx(st)
+					if boardModOn(mods, "aidx") {
+						m.boardModAIdx(st)
+					}
 				case "sentiment":
-					m.boardModSentiment(st)
+					if boardModOn(mods, "sentiment") {
+						m.boardModSentiment(st)
+					}
 				case "flow":
-					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12), s.MarginBottom(0)).Children(func() {
-						ui.Column().Style(s.Grow(1), s.Basis(330), s.MinWidth(330)).Children(func() {
-							m.boardModFlow(st)
-						})
-						ui.Column().Style(s.Grow(1), s.Basis(330), s.MinWidth(330)).Children(func() {
-							m.boardModSector(st)
-						})
-					})
+					if boardModOn(mods, "flow") {
+						boardGrid2(func() { m.boardModFlow(st) }, func() { m.boardModSector(st) })
+					}
 				case "rank":
-					m.boardModRank(st)
+					m.boardRowRankCommodity(st, mods)
 				case "global":
-					m.boardModGlobal(st)
-				case "commodity":
-					m.boardModCommodity(st)
+					if boardModOn(mods, "global") {
+						m.boardModGlobal(st)
+					}
 				}
 			}
 		})
 
 		ui.Text("资金流向按成交额划分单子大小,各家口径不同,与券商 / 其它软件的数字不会完全一致;数据来自公开接口,仅供个人参考,不构成投资建议。看板不可见或窗口关闭时不发请求。").
 			Style(s.FontSize(11), s.TextColor(colT2), s.LineHeight(1.6), s.Padding(4))
+	})
+}
+
+func (m *Model) boardRowRankCommodity(st *boardState, mods []string) {
+	rank := boardModOn(mods, "rank")
+	comm := boardModOn(mods, "commodity")
+	if !rank && !comm {
+		return
+	}
+	if rank && comm {
+		boardGrid2(func() { m.boardModRank(st) }, func() { m.boardModCommodity(st) })
+		return
+	}
+	if rank {
+		m.boardModRank(st)
+	} else {
+		m.boardModCommodity(st)
+	}
+}
+
+// boardGrid2 两列等高并排。
+func boardGrid2(left, right func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Stretch), s.MarginBottom(12), s.NoShrink(true)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(left)
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(right)
 	})
 }

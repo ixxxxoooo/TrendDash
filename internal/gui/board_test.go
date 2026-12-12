@@ -102,7 +102,11 @@ func TestBoardIndexOpensDetail(t *testing.T) {
 }
 
 func TestBoardBreadthFailureRetry(t *testing.T) {
-	_, tt := newBoardTester(t, &boardFakeHTTP{failBreadth: true})
+	m, tt := newBoardTester(t, &boardFakeHTTP{failBreadth: true})
+	setPrefs(m, func(p *core.PrefsData) {
+		p.BoardMods = []string{"sentiment"}
+	})
+	settle(tt)
 	if !tt.HasText("加载失败") {
 		t.Fatalf("广度失败应提示,文本: %q", tt.Texts())
 	}

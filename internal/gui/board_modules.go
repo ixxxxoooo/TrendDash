@@ -12,12 +12,18 @@ import (
 	"github.com/ixxxxoooo/TrendDash/internal/market"
 )
 
-// boardCard 看板模块卡片外壳。
-func boardCard(title, sub string, right func(), body func()) {
-	ui.Column().Style(
+// boardCard 看板模块卡片外壳;stretch 时纵向铺满并排格子。
+func boardCard(title, sub string, right func(), body func(), stretch bool) {
+	st := []s.Attr{
 		s.Width(s.Fill), s.Background(colCard), s.Radius(12), s.PaddingX(14), s.PaddingTop(12), s.PaddingBottom(14),
-		s.Gap(10), s.MinWidth(0), s.MarginBottom(12),
-	).Children(func() {
+		s.Gap(10), s.MinWidth(0), s.NoShrink(true),
+	}
+	if stretch {
+		st = append(st, s.Grow(1)) // 竖向堆叠里不能用 Basis(0),否则卡片高度塌成 0 再靠 Grow 分配
+	} else {
+		st = append(st, s.MarginBottom(12))
+	}
+	ui.Column().Style(st...).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.MinHeight(22)).Children(func() {
 			ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			if sub != "" {
@@ -28,19 +34,49 @@ func boardCard(title, sub string, right func(), body func()) {
 				right()
 			}
 		})
-		body()
+		// 注意:不能写 Basis(0)——卡片高度由内容撑开,Basis(0) 会让内容区被压成 MinHeight,导致卡片互相叠在一起。
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(160)).Children(body)
 	})
 }
 
 func boardModuleFail(msg string, retry func()) {
-	ui.Column().Style(s.Gap(8), s.PaddingY(12)).Children(func() {
-		ui.Text(msg).Style(s.FontSize(12), s.TextColor(colWarn))
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(160), s.Justify(s.Center), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(msg).Style(s.FontSize(12), s.TextColor(colWarn), s.TextAlign(s.Center))
 		textBtn("重试", btnOpt{small: true}, retry)
 	})
 }
 
 func boardModuleLoading() {
-	ui.Text("加载中…").Style(s.FontSize(12), s.TextColor(colT2), s.PaddingY(16))
+	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinHeight(160), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+		ui.Text("加载中…").Style(s.FontSize(12), s.TextColor(colT2))
+	})
+}
+
+func boardIdxFillGrid(m *Model, ids []string, mini bool, noteFor func(string) string, fixedCols int) {
+	if len(ids) == 0 {
+		return
+	}
+	cols := fillCols(len(ids))
+	if fixedCols > 0 {
+		cols = fixedCols
+	}
+	for i := 0; i < len(ids); i += cols {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			for j := 0; j < cols; j++ {
+				k := i + j
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+					if k >= len(ids) {
+						return
+					}
+					note := ""
+					if noteFor != nil {
+						note = noteFor(ids[k])
+					}
+					m.boardIdxCard(ids[k], mini, note)
+				})
+			}
+		})
+	}
 }
 
 func (m *Model) boardModAIdx(st *boardState) {
@@ -55,16 +91,11 @@ func (m *Model) boardModAIdx(st *boardState) {
 			ui.Text("未选择指数,可在「编辑看板」或设置里勾选").Style(s.FontSize(12), s.TextColor(colT2))
 			return
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
-			for _, full := range ids {
-				full := full
-				m.boardIdxCard(full, false, "")
-			}
-		})
+		boardIdxFillGrid(m, ids, false, nil, 0)
 		for _, full := range ids {
 			m.LoadSpark(full)
 		}
-	})
+	}, false)
 }
 
 func (m *Model) boardIdxCard(full string, mini bool, note string) {
@@ -75,7 +106,7 @@ func (m *Model) boardIdxCard(full string, mini bool, note string) {
 		m.View.Set(ViewList)
 	}
 	ui.ButtonBase().Label(name).OnClick(click).Style(
-		s.MinWidth(136), s.MaxWidth(220), s.Grow(1), s.Basis(150), s.Padding(10), s.Radius(10),
+		s.Width(s.Fill), s.MinWidth(0), s.Padding(10), s.Radius(10),
 		s.Background(colWin), s.Align(s.Start), s.Gap(4), s.Cursor(s.CursorPointer),
 		fadeColors, s.Hover(s.Background(colHover)),
 	).Children(func() {
@@ -138,7 +169,8 @@ func (m *Model) boardModSentiment(st *boardState) {
 	}
 	snap := st.snap.Get()
 	br := snap.Breadth
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12), s.MarginBottom(12)).Children(func() {
+	turn := snap.Turnover.Value
+	boardGrid2(func() {
 		boardCard("市场情绪", fmt.Sprintf("沪深京 %d 只 · 新浪全市场榜单统计", br.Value.Total), nil, func() {
 			if br.Err != nil && br.Value.Total == 0 {
 				boardModuleFail("加载失败:"+br.Err.Error(), func() { st.retry.Update(func(n int) int { return n + 1 }) })
@@ -179,19 +211,23 @@ func (m *Model) boardModSentiment(st *boardState) {
 					ui.Text(fmt.Sprintf("涨 : 跌 = %.2f : 1", float64(b.Up)/float64(b.Down))).Style(s.FontSize(11), s.TextColor(colT3))
 				}
 			})
-			ui.Row().Style(s.Width(s.Fill), s.MarginTop(8), s.Gap(3)).Children(func() {
-				histBar(m, b)
+			ui.Spacer()
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+					histBar(m, b)
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(3), s.MarginTop(4)).Children(func() {
+					for i, lab := range market.HistBinLabels {
+						i, lab := i, lab
+						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+							ui.Text(func() string { return fmt.Sprint(b.Histogram[i]) }).Style(s.FontSize(9), tnum, s.TextColor(colT2))
+							ui.Text(lab).Style(s.FontSize(8), s.TextColor(colT3), s.TextAlign(s.Center))
+						})
+					}
+				})
 			})
-			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(3), s.MarginTop(4)).Children(func() {
-				for i, lab := range market.HistBinLabels {
-					i, lab := i, lab
-					ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-						ui.Text(func() string { return fmt.Sprint(b.Histogram[i]) }).Style(s.FontSize(9), tnum, s.TextColor(colT2))
-						ui.Text(lab).Style(s.FontSize(8), s.TextColor(colT3), s.TextAlign(s.Center))
-					})
-				}
-			})
-		})
+		}, true)
+	}, func() {
 		boardCard("成交与板块广度", "腾讯指数成交额 + 新浪分板块", nil, func() {
 			if br.Err != nil && br.Value.Total == 0 {
 				boardModuleFail("加载失败", func() { st.retry.Update(func(n int) int { return n + 1 }) })
@@ -199,9 +235,32 @@ func (m *Model) boardModSentiment(st *boardState) {
 			}
 			b := br.Value
 			amt := sumBoardAmount(b)
-			ui.Column().Style(s.Gap(2), s.MarginBottom(10)).Children(func() {
-				ui.Text("两市成交额").Style(s.FontSize(11), s.TextColor(colT2))
-				ui.Text(fmtYi(amt, false)).Style(s.FontSize(24), s.FontWeight(s.Bold), tnum)
+			metric := "两市成交额"
+			scope := "(沪 + 深 + 北)"
+			if turn.MetricName != "" {
+				metric = turn.MetricName
+			}
+			if turn.ScopeNote != "" {
+				scope = "(" + turn.ScopeNote + ")"
+			}
+			ui.Column().Style(s.Gap(4), s.MarginBottom(8)).Children(func() {
+				ui.Text(metric+scope).Style(s.FontSize(11), s.TextColor(colT2))
+				displayAmt := amt
+				if turn.Today > 0 && !turn.UseVolume {
+					displayAmt = turn.Today
+				}
+				ui.Text(fmtTurnoverValue(displayAmt, turn.UseVolume)).Style(s.FontSize(24), s.FontWeight(s.Bold), tnum)
+				if turn.HasCompare {
+					m.boardTurnoverVRow(turn)
+					if len(turn.Bars5) > 0 {
+						amt5Bars(m, turn)
+					}
+					if turn.Estimated {
+						ui.Text("历史成交额由指数成交量折算(腾讯日 K 无成交额)").Style(s.FontSize(10), s.TextColor(colT3))
+					}
+				} else if amt > 0 {
+					ui.Text("暂无对比数据").Style(s.FontSize(11), s.TextColor(colT2))
+				}
 			})
 			ui.Row().Style(s.FontSize(10.5), s.TextColor(colT3), s.PaddingBottom(4), s.Gap(8)).Children(func() {
 				ui.Text("板块").Style(s.Width(62))
@@ -221,8 +280,80 @@ func (m *Model) boardModSentiment(st *boardState) {
 					ui.Text(fmtYi(bs.Amount, false)).Style(s.Width(64), s.TextAlign(s.End), tnum, s.TextColor(colT2))
 				})
 			}
-		})
+		}, true)
 	})
+}
+
+func fmtTurnoverValue(v float64, useVol bool) string {
+	if useVol {
+		if v >= 10000 {
+			return fmt.Sprintf("%.0f万手", v/10000)
+		}
+		return fmt.Sprintf("%.0f手", v)
+	}
+	return fmtYi(v, false)
+}
+
+func (m *Model) boardTurnoverVRow(turn market.TurnoverInsight) {
+	tag := turn.Tag.String()
+	if turn.Intraday {
+		tag += "(盘中)"
+	}
+	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.FontSize(11.5)).Children(func() {
+		ui.Text(tag).Style(
+			s.PaddingX(8), s.PaddingY(2), s.Radius(9), s.FontSize(11), s.FontWeight(s.Semibold),
+			s.Background(func() s.Color {
+				switch turn.Tag {
+				case market.TurnoverExpand:
+					return m.UpColor.Get().Alpha(.15)
+				case market.TurnoverShrink:
+					return m.DownColor.Get().Alpha(.15)
+				default:
+					return colChip
+				}
+			}),
+			s.TextColor(func() s.Color {
+				switch turn.Tag {
+				case market.TurnoverExpand:
+					return m.UpColor.Get()
+				case market.TurnoverShrink:
+					return m.DownColor.Get()
+				default:
+					return colT2
+				}
+			}),
+		)
+		prevCol := m.UpColor
+		if turn.VsPrevYi < 0 {
+			prevCol = m.DownColor
+		}
+		ui.Text(fmt.Sprintf("较昨日 %s(%s%.1f%%)", fmtTurnoverDelta(turn), signPrefix(turn.VsPrevPct), math.Abs(turn.VsPrevPct))).
+			Style(tnum, s.TextColor(func() s.Color { return prevCol.Get() }))
+		avgCol := m.UpColor
+		if turn.VsAvg5Pct < 0 {
+			avgCol = m.DownColor
+		}
+		avgLab := "较近 5 日均额"
+		if turn.UseVolume {
+			avgLab = "较近 5 日均量"
+		}
+		ui.Text(fmt.Sprintf("%s %s%.1f%%", avgLab, signPrefix(turn.VsAvg5Pct), math.Abs(turn.VsAvg5Pct))).
+			Style(tnum, s.TextColor(func() s.Color { return avgCol.Get() }))
+	})
+}
+
+func fmtTurnoverDelta(turn market.TurnoverInsight) string {
+	if turn.UseVolume {
+		return fmt.Sprintf("%s%.0f手", signPrefix(turn.VsPrevYi), math.Abs(turn.VsPrevYi))
+	}
+	return fmtYi(turn.VsPrevYi, true)
+}
+
+func signPrefix(v float64) string {
+	if v >= 0 {
+		return "+"
+	}
+	return "-"
 }
 
 func (m *Model) boardModFlow(st *boardState) {
@@ -276,10 +407,16 @@ func (m *Model) boardModFlow(st *boardState) {
 				})
 			}
 		}
-		if len(f.MainSeries5) == 0 {
+		ui.Spacer()
+		if len(f.MainSeries5) > 0 {
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End), s.Gap(4)).Children(func() {
+				flowMiniBars(m, f.MainSeries5)
+				ui.Text("近 5 日主力净额").Style(s.FontSize(10.5), s.TextColor(colT2))
+			})
+		} else {
 			ui.Text("接口暂不提供近 5 日全市场主力序列").Style(s.FontSize(11), s.TextColor(colT2), s.MarginTop(8))
 		}
-	})
+	}, true)
 }
 
 func (m *Model) boardModSector(st *boardState) {
@@ -315,7 +452,7 @@ func (m *Model) boardModSector(st *boardState) {
 			return
 		}
 		m.boardFlowRows(slot.Value.Rows)
-	})
+	}, true)
 }
 
 func (m *Model) boardFlowRows(rows []market.SectorFlowRow) {
@@ -330,7 +467,7 @@ func (m *Model) boardFlowRows(rows []market.SectorFlowRow) {
 	ui.Row().Style(s.FontSize(10.5), s.TextColor(colT3), s.PaddingBottom(4), s.Gap(6)).Children(func() {
 		ui.Text("#").Style(s.Width(18))
 		ui.Text("板块").Style(s.Grow(1))
-		ui.Text("涨跌幅").Style(s.Width(52))
+		ui.Text("涨跌幅").Style(s.Width(64), s.TextAlign(s.End))
 		ui.Text("主力净额").Style(s.Width(72), s.TextAlign(s.End))
 	})
 	for i, r := range rows {
@@ -343,7 +480,7 @@ func (m *Model) boardFlowRows(rows []market.SectorFlowRow) {
 			if pct < 0 {
 				col = m.DownColor
 			}
-			ui.Text(fmtPercent(pct)).Style(s.Width(52), tnum, s.TextColor(func() s.Color { return col.Get() }))
+			ui.Text(fmtPercent(pct)).Style(s.Width(64), s.NoWrap(true), s.TextAlign(s.End), tnum, s.TextColor(func() s.Color { return col.Get() }))
 			rankBar(m, r.MainNet, mx, 8)
 			c2 := m.UpColor
 			if r.MainNet < 0 {
@@ -389,7 +526,7 @@ func (m *Model) boardModRank(st *boardState) {
 			rows = f
 		}
 		m.boardStockRows(rows)
-	})
+	}, true)
 }
 
 func (m *Model) boardStockRows(rows []market.StockFlowRankRow) {
@@ -421,7 +558,7 @@ func (m *Model) boardStockRows(rows []market.StockFlowRankRow) {
 			if pct < 0 {
 				col = m.DownColor
 			}
-			ui.Text(fmtPercent(pct)).Style(s.Width(56), tnum, s.TextColor(func() s.Color { return col.Get() }))
+			ui.Text(fmtPercent(pct)).Style(s.Width(64), s.NoWrap(true), s.TextAlign(s.End), tnum, s.TextColor(func() s.Color { return col.Get() }))
 			rankBar(m, r.MainNet, mx, 8)
 			c2 := m.UpColor
 			if r.MainNet < 0 {
@@ -450,38 +587,57 @@ func (m *Model) boardModGlobal(st *boardState) {
 		}, 8)
 	}, func() {
 		any := false
-		for _, grp := range globalGroupOrder {
-			if tab != "all" && tab != grp && !(tab == "其他亚太" && grp == "其他亚太") {
-				continue
-			}
-			var ids []string
-			for _, id := range pick {
-				if p, ok := boardGlobalByID[id]; ok && p.Group == grp {
-					ids = append(ids, id)
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12), s.Align(s.Start)).Children(func() {
+			for _, grp := range globalGroupOrder {
+				if tab != "all" && tab != grp && !(tab == "其他亚太" && grp == "其他亚太") {
+					continue
 				}
-			}
-			if len(ids) == 0 {
-				continue
-			}
-			any = true
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MarginTop(8), s.MarginBottom(6)).Children(func() {
-				ui.Text(grp).Style(s.FontSize(12), s.FontWeight(s.Semibold))
-				ui.Text(m.boardGlobalStatus(grp)).Style(s.FontSize(11), s.TextColor(colT2))
-			})
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				for _, id := range ids {
-					note := ""
-					if sym, ok := data.ParseSymbol(id); ok {
-						note = sym.MarketTag()
+				var ids []string
+				for _, id := range pick {
+					if p, ok := boardGlobalByID[id]; ok && p.Group == grp {
+						ids = append(ids, id)
 					}
-					m.boardIdxCard(id, true, note)
 				}
+				if len(ids) == 0 {
+					continue
+				}
+				any = true
+				grp, ids := grp, ids
+				ui.Column().Style(s.Grow(1), s.Basis(300), s.MinWidth(280)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MarginBottom(6)).Children(func() {
+						ui.Text(grp).Style(s.FontSize(12), s.FontWeight(s.Semibold))
+						ui.Text(m.boardGlobalStatus(grp)).Style(s.FontSize(11), s.TextColor(colT2))
+					})
+					cols := fillCols(len(ids))
+					if cols > 3 {
+						cols = 3
+					}
+					for i := 0; i < len(ids); i += cols {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+							for j := 0; j < cols; j++ {
+								k := i + j
+								ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+									if k >= len(ids) {
+										return
+									}
+									note := ""
+									if sym, ok := data.ParseSymbol(ids[k]); ok {
+										note = sym.MarketTag()
+									}
+									m.boardIdxCard(ids[k], true, note)
+								})
+							}
+						})
+					}
+				})
+			}
+		})
+		if !any {
+			ui.Column().Style(s.MinHeight(120), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+				ui.Text("没有选中的指数,到设置 → 看板里勾选").Style(s.FontSize(12), s.TextColor(colT2))
 			})
 		}
-		if !any {
-			ui.Text("没有选中的指数,到设置 → 看板里勾选").Style(s.FontSize(12), s.TextColor(colT2), s.PaddingY(12))
-		}
-	})
+	}, false)
 }
 
 func (m *Model) boardGlobalStatus(group string) string {
@@ -495,23 +651,18 @@ func (m *Model) boardModCommodity(st *boardState) {
 	if !boardModOn(m.PrefsSig.Get().BoardMods, "commodity") {
 		return
 	}
+	ids := make([]string, 0, len(boardCommodity))
+	notes := map[string]string{}
+	for _, p := range boardCommodity {
+		ids = append(ids, p.ID)
+		if sym, ok := data.ParseSymbol(p.ID); ok {
+			notes[p.ID] = sym.MarketTag()
+		}
+		if notes[p.ID] == "" {
+			notes[p.ID] = p.Group
+		}
+	}
 	boardCard("大宗商品与 A50", "新浪", nil, func() {
-		groups := map[string][]data.BoardPreset{}
-		for _, p := range boardCommodity {
-			groups[p.Group] = append(groups[p.Group], p)
-		}
-		order := []string{"贵金属", "能源", "有色", "国内主力", "A50"}
-		for _, g := range order {
-			list := groups[g]
-			if len(list) == 0 {
-				continue
-			}
-			ui.Text(g).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.MarginTop(8), s.MarginBottom(6))
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				for _, p := range list {
-					m.boardIdxCard(p.ID, true, p.Group)
-				}
-			})
-		}
-	})
+		boardIdxFillGrid(m, ids, true, func(id string) string { return notes[id] }, 3)
+	}, true)
 }

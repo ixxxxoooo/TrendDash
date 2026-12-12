@@ -38,7 +38,7 @@ func (m *Model) settingsWindow(c *ui.Context) {
 				return s.PaddingTop(pad)
 			}), s.PaddingX(12), s.PaddingBottom(8), s.Gap(10), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					textBtn("返回", btnOpt{small: true, kind: btnPlain}, func() { m.Settings.Set(false) })
+					iconBtn("chevl", "返回 (Esc)", nil, func() { m.Settings.Set(false) })
 					ui.Text("偏好设置").Style(s.FontWeight(s.Semibold), s.FontSize(13))
 				})
 				searchField(query, "搜索设置")

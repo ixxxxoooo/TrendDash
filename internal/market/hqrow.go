@@ -11,9 +11,12 @@ type hqRow struct {
 	Name          string    `json:"name"`
 	Trade         string    `json:"trade"`
 	Settlement    string    `json:"settlement"`
+	High          string    `json:"high"`
+	Low           string    `json:"low"`
 	ChangePercent flexFloat `json:"changepercent"`
 	Volume        flexFloat `json:"volume"`
 	Amount        flexFloat `json:"amount"`
+	TurnoverRatio flexFloat `json:"turnoverratio"`
 }
 
 func (r hqRow) symbol() (data.Symbol, bool) {
@@ -35,14 +38,17 @@ func parseHQRows(raw []hqRow) []quoteLite {
 			continue
 		}
 		out = append(out, quoteLite{
-			Sym:     sym,
-			Name:    r.Name,
-			Trade:   atof(r.Trade),
-			Prev:    atof(r.Settlement),
-			Pct:     float64(r.ChangePercent),
-			Volume:  int64(r.Volume),
-			AmountY: float64(r.Amount),
-			Board:   classifyBoard(sym),
+			Sym:         sym,
+			Name:        r.Name,
+			Trade:       atof(r.Trade),
+			Prev:        atof(r.Settlement),
+			High:        atof(r.High),
+			Low:         atof(r.Low),
+			Pct:         float64(r.ChangePercent),
+			Volume:      int64(r.Volume),
+			AmountY:     float64(r.Amount),
+			TurnoverPct: float64(r.TurnoverRatio),
+			Board:       classifyBoard(sym),
 		})
 	}
 	return out
@@ -50,12 +56,15 @@ func parseHQRows(raw []hqRow) []quoteLite {
 
 // quoteLite 广度统计用精简行情。
 type quoteLite struct {
-	Sym     data.Symbol
-	Name    string
-	Trade   float64
-	Prev    float64
-	Pct     float64
-	Volume  int64
-	AmountY float64 // 元
-	Board   BoardKind
+	Sym         data.Symbol
+	Name        string
+	Trade       float64
+	Prev        float64
+	High        float64
+	Low         float64
+	Pct         float64
+	Volume      int64
+	AmountY     float64 // 元
+	TurnoverPct float64 // 换手率 (%)
+	Board       BoardKind
 }

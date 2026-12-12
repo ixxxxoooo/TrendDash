@@ -443,8 +443,9 @@ func (m *Model) railItem(c *ui.Context, st *mainState, d catDef, active ui.Reade
 func (m *Model) tabsColumn(c *ui.Context, st *mainState, style core.CatStyle, vib ui.Reader[bool], active ui.Reader[bool]) {
 	ui.Row().Style(s.Height(s.Fill), s.NoShrink(true)).Children(func() {
 		ui.Column().Style(s.Width(tabsColW-1), s.Height(s.Fill), s.Position(s.Relative), m.sideBg(vib)).Children(func() {
-			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.PaddingX(14), s.Align(s.Center), s.Gap(8)).Children(func() {
-				m.marketIconStrip(st)
+			// 顶栏左侧是系统红绿灯(约 70pt 宽),这里一律不放内容:图标行挪到下面单独一行,
+			// 顶栏只在右侧放「添加 / 管理分类」,避免图标压在红绿灯上。
+			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.PaddingLeft(78), s.PaddingRight(14), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Spacer()
 				plus := iconBtn("plus", "搜索并添加自选", st.addOpen.Get, func() { m.toggleAdd(st) })
 				ui.Popover(plus, st.addOpen, func(panel ui.Element) {
@@ -452,6 +453,9 @@ func (m *Model) tabsColumn(c *ui.Context, st *mainState, style core.CatStyle, vi
 					m.addPopover(c, st)
 				}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
 				iconBtn("foldergear", "管理分类", nil, func() { st.groupsOpen.Set(true) })
+			})
+			ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.PaddingX(14), s.PaddingBottom(6), s.Align(s.Center)).Children(func() {
+				m.marketIconStrip(st)
 			})
 			m.listColumn(c, st, style, true, active)
 			m.sideFooter()

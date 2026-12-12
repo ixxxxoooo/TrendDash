@@ -117,7 +117,12 @@ func TestDetailIndexNoStockFlow(t *testing.T) {
 			t.Fatalf("指数不应显示个股主力行: %q", x)
 		}
 	}
-	if !strings.Contains(strings.Join(tt.Texts(), "|"), "暂无资金流向") {
-		t.Log("指数详情应提示暂无资金流向")
+	joined := strings.Join(tt.Texts(), "|")
+	// 没有个股资金流向时不再放一块写着「暂无」的空面板,而是用全球联动填满。
+	if strings.Contains(joined, "暂无资金流向") {
+		t.Errorf("指数详情不应出现空的资金流向面板: %q", joined)
+	}
+	if !strings.Contains(joined, "全球联动") {
+		t.Errorf("指数详情底部应显示全球联动: %q", joined)
 	}
 }

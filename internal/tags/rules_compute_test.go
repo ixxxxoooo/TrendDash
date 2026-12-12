@@ -1,6 +1,7 @@
 package tags_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ixxxxoooo/TrendDash/internal/data"
@@ -60,9 +61,80 @@ func TestRuleVolUpDown(t *testing.T) {
 		t.Fatal("末根缩量应触发 vol_dn")
 	}
 	b2 := flatBars(8, 10, 100)
-	b2[len(b2)-1].Volume = 500
-	if !has(tags.Compute(b2, tags.Options{}), "vol_up") {
+	last := &b2[len(b2)-1]
+	last.Volume = 500
+	last.Open = 10
+	last.Close = 10.5
+	gotUp := tags.Compute(b2, tags.Options{})
+	if !has(gotUp, "vol_up") {
 		t.Fatal("末根放量应触发 vol_up")
+	}
+	for _, tg := range gotUp {
+		if tg.ID == "vol_up" && tg.Name != "放量上涨" {
+			t.Fatalf("阳收应显示放量上涨,得 %s", tg.Name)
+		}
+	}
+	b3 := flatBars(8, 10, 100)
+	last3 := &b3[len(b3)-1]
+	last3.Volume = 500
+	last3.Open = 10.5
+	last3.Close = 9.5
+	gotDn := tags.Compute(b3, tags.Options{})
+	for _, tg := range gotDn {
+		if tg.ID == "vol_up" {
+			if tg.Name != "放量下跌" || tg.Tone != tags.ToneDown {
+				t.Fatalf("阴收应显示放量下跌,得 %+v", tg)
+			}
+		}
+	}
+}
+
+func TestRuleMacrossCross(t *testing.T) {
+	const n = 15
+	b := make([]data.KLineBar, n)
+	for i := range b {
+		c := 10.0 - float64(i)*0.1
+		if i >= n-3 {
+			c = 8 + float64(i-(n-3)+1)*1.0
+		}
+		b[i] = bar("d", c, c, c+0.2, c-0.2, 1000)
+	}
+	got := tags.Compute(b, tags.Options{Enabled: func(id string) bool { return id == "macross" }})
+	found := false
+	for _, tg := range got {
+		if strings.HasPrefix(tg.ID, "macross_gold") {
+			found = true
+			if tg.Name != "均线金叉" && !strings.HasPrefix(tg.Name, "均线金叉(") {
+				t.Fatalf("均线金叉名称: %s", tg.Name)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("应检测到均线金叉,得 %v", ids(got))
+	}
+}
+
+func TestRuleKDJCross(t *testing.T) {
+	b := make([]data.KLineBar, 30)
+	p := 10.0
+	for i := range b {
+		p += 0.15
+		b[i] = bar("d", p-0.05, p, p+0.3, p-0.3, 1000)
+	}
+	for i := len(b) - 5; i < len(b); i++ {
+		b[i].Close += float64(i)
+		b[i].High = b[i].Close + 1
+		b[i].Low = b[i].Close - 2
+	}
+	got := tags.Compute(b, tags.Options{Enabled: func(id string) bool { return id == "kdj" }})
+	hasGold := false
+	for _, tg := range got {
+		if strings.HasPrefix(tg.ID, "kdj_gold") {
+			hasGold = true
+		}
+	}
+	if !hasGold && !has(got, "kdj_over") {
+		t.Fatalf("KDJ 规则应至少有金叉或超买,得 %v", ids(got))
 	}
 }
 

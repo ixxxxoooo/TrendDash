@@ -14,6 +14,10 @@ import (
 	"github.com/ixxxxoooo/TrendDash/internal/tags"
 )
 
+const detailInlineTagLim = 4
+
+var detailInlineTagMore = ui.NewSignal(false)
+
 type stockTagHolder struct {
 	memo *ui.Memo[[]tags.Tag]
 	stop func()
@@ -202,7 +206,7 @@ func (m *Model) tagColors(tone tags.Tone) (bg, fg s.Color) {
 	}
 }
 
-// detailInlineTags 名称行后面的内联标签(TagShow +「+N」)。
+// detailInlineTags 名称行后面的内联标签(最多 4 个,可展开全部)。
 func (m *Model) detailInlineTags(sym data.Symbol) {
 	ui.Show(func() bool {
 		if !m.PrefsSig.Get().TagsOn {
@@ -217,32 +221,32 @@ func (m *Model) detailInlineTags(sym data.Symbol) {
 				if len(all) == 0 {
 					return
 				}
-				max := m.PrefsSig.Get().TagShow
-				if max < 1 {
-					max = 2
+				expanded := detailInlineTagMore.Get()
+				maxShow := detailInlineTagLim
+				if expanded {
+					maxShow = len(all)
 				}
 				show := all
-				if len(show) > max {
-					show = show[:max]
+				if len(show) > maxShow {
+					show = show[:maxShow]
 				}
 				for i, tg := range show {
 					m.tagPill(tg, i == 0)
 				}
-				if extra := len(all) - len(show); extra > 0 {
-					more := ui.Text("+"+itoa(extra)).Style(
+				if len(all) > detailInlineTagLim {
+					extra := len(all) - detailInlineTagLim
+					ui.ButtonBase().Label(func() string {
+						if detailInlineTagMore.Get() {
+							return "收起"
+						}
+						return "+" + itoa(extra)
+					}).OnClick(func() {
+						detailInlineTagMore.Update(func(b bool) bool { return !b })
+					}).Style(
 						s.FontSize(10.5), s.PaddingX(6), s.PaddingY(2), s.Radius(6),
 						s.Background(colChip), s.TextColor(colT2), s.NoWrap(true), s.NoShrink(true),
+						s.Cursor(s.CursorPointer),
 					)
-					ui.TooltipBase(more, "更多标签", func(tip ui.Element) {
-						tip.Style(s.MaxWidth(280), s.Padding(10), s.Gap(6), s.Radius(10),
-							s.Background(colCard), s.BorderWidth(.5), s.BorderColor(colSep))
-						ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
-							for _, tg := range all {
-								m.tagPill(tg, false)
-							}
-						})
-						ui.Text("技术指标判定 · 悬停看规则").Style(s.FontSize(10), s.TextColor(colT3), s.MarginTop(4))
-					})
 				}
 			})
 		})

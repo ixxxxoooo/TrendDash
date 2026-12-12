@@ -168,7 +168,6 @@ func parseTencentKLine(data []byte, sym Symbol, period KLinePeriod) (KLineSeries
 	if len(rows) == 0 {
 		return KLineSeries{}, &InvalidDataError{Reason: "K线为空"}
 	}
-	isIndex := sym.Kind() == KindIndex
 	var bars []KLineBar
 	for _, row := range rows {
 		r, _ := row.([]any)
@@ -184,7 +183,9 @@ func parseTencentKLine(data []byte, sym Symbol, period KLinePeriod) (KLineSeries
 			continue
 		}
 		vol := 0.0
-		if !isIndex && len(r) > 5 {
+		// A 股指数的日 K 第 6 列同样是成交量(手),两市成交放量 / 缩量依赖它;
+		// 腾讯接口不提供指数的成交额,所以成交额保持 0,由上层改用成交量比较。
+		if len(r) > 5 {
 			if v, ok := parseDouble(r[5]); ok {
 				vol = v
 			}

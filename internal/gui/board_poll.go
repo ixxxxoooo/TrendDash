@@ -6,7 +6,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/ixxxxoooo/TrendDash/internal/chinatime"
 	"github.com/ixxxxoooo/TrendDash/internal/core"
+	"github.com/ixxxxoooo/TrendDash/internal/data"
+	"github.com/ixxxxoooo/TrendDash/internal/history"
 	"github.com/ixxxxoooo/TrendDash/internal/market"
 )
 
@@ -129,6 +132,17 @@ func (m *Model) boardFetchSnapshot(ctx context.Context) market.Snapshot {
 		IncludeFlows:   boardModOn(p.BoardMods, "flow"),
 	}
 	snap := m.svc.Market.Snapshot(ctx, opt)
+	if boardModOn(p.BoardMods, "sentiment") && m.svc.Market != nil {
+		todayYi := sumBoardAmount(snap.Breadth.Value)
+		today := chinatime.In(now).Format("2006-01-02")
+		m.idxDailyOnce.Do(func() { m.idxDaily = newIndexDailyReader(m) })
+		m.idxDaily.prefetch(ctx, []string{"sh000001", "sz399001", "bj899050"})
+		var reader market.DailyBarsReader = m.idxDaily
+		ti := m.svc.Market.TurnoverInsight(reader, market.TurnoverParams{
+			TodayYi: todayYi, Intraday: trading, TodayDate: today, IncludeBJ: true,
+		})
+		snap.Turnover = market.ModuleResult[market.TurnoverInsight]{Value: ti, UpdatedAt: now}
+	}
 	if boardModOn(p.BoardMods, "rank") {
 		sin, e1 := m.svc.Market.StockFlowRank(ctx, market.FlowIn, 6)
 		snap.StockIn = market.ModuleResult[market.StockFlowRank]{Value: sin, Err: e1, UpdatedAt: sin.UpdatedAt}
@@ -136,4 +150,17 @@ func (m *Model) boardFetchSnapshot(ctx context.Context) market.Snapshot {
 		snap.StockOut = market.ModuleResult[market.StockFlowRank]{Value: sout, Err: e2, UpdatedAt: sout.UpdatedAt}
 	}
 	return snap
+}
+
+type historyDaily struct{ h *history.Service }
+
+func (h historyDaily) DailyBars(sym data.Symbol) ([]data.KLineBar, bool) {
+	if h.h == nil {
+		return nil, false
+	}
+	ser, ok := h.h.Local(sym, data.PeriodDay, data.AdjustNone)
+	if !ok || len(ser.Bars) == 0 {
+		return nil, false
+	}
+	return ser.Bars, true
 }

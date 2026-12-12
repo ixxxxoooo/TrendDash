@@ -114,7 +114,8 @@ type Prefs struct {
 //	2:菜单栏文字改为按涨跌着色的位图,默认只显示「价格 涨跌幅」(不带名称、不带箭头)。
 //	3:主窗口分类栏、图表指标、交易时段与提醒相关偏好(缺省值见 applySchema3Defaults)。
 //	4:看板、快讯、历史数据、技术标签相关偏好(缺省值见 applySchema4Defaults)。
-const prefsSchema = 4
+//	5:技术标签默认关闭「趋势」(见 applySchema5Defaults)。
+const prefsSchema = 5
 
 func defaultPrefsData() PrefsData {
 	d := PrefsData{
@@ -134,6 +135,7 @@ func defaultPrefsData() PrefsData {
 	}
 	applySchema3Defaults(&d)
 	applySchema4Defaults(&d)
+	applySchema5Defaults(&d)
 	return d
 }
 
@@ -151,13 +153,20 @@ func applySchema3Defaults(d *PrefsData) {
 func applySchema4Defaults(d *PrefsData) {
 	d.HomeView = "board"
 	d.KAuction, d.HistAuto = true, true
-	d.TagsOn, d.TagShow, d.TagsOff, d.TagsInList = true, 2, nil, true
+	d.TagsOn, d.TagShow, d.TagsOff, d.TagsInList = true, 2, []string{"trend"}, true
 	d.NewsAlert, d.NewsScope, d.NewsKeywords = true, "important", "降息,回购,立案"
 	d.NewsSrcs, d.NewsQuiet, d.NewsRefresh = []string{"sina", "jqka", "wscn"}, true, 30
 	d.BoardMods = []string{"aidx", "sentiment", "flow", "rank", "global", "commodity"}
 	d.BoardAIdx = []string{"sh000001", "sz399001", "sz399006", "sh000688", "sh000300", "sh000905", "sh000852", "bj899050"}
 	d.BoardGlobal = []string{"fu100.HSI", "fu100.HSTECH", "fu100.DJIA", "fu100.NDX", "fu100.SPX", "fu100.N225", "fu100.KS11", "fu100.GDAXI", "fu100.FTSE", "fu100.FCHI"}
 	d.BoardRefresh = 60
+}
+
+// applySchema5Defaults 写入 schema 5 新增偏好(趋势标签默认关闭)。
+func applySchema5Defaults(d *PrefsData) {
+	if !slices.Contains(d.TagsOff, "trend") {
+		d.TagsOff = append(d.TagsOff, "trend")
+	}
 }
 
 func normalizePrefs(d *PrefsData) {
@@ -182,6 +191,10 @@ func normalizePrefs(d *PrefsData) {
 	// schema 4:看板 / 快讯 / 历史数据 / 技术标签的开关同样以「旧文件里没有」为信号写入默认值。
 	if d.Schema < 4 {
 		applySchema4Defaults(d)
+	}
+	// schema 5:老用户升级后默认关闭趋势标签。
+	if d.Schema < 5 {
+		applySchema5Defaults(d)
 	}
 	d.Schema = prefsSchema
 	normalizeCategoryPrefs(d)

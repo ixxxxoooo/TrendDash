@@ -6,8 +6,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/ixxxxoooo/TrendDash/internal/core"
-	"github.com/ixxxxoooo/TrendDash/internal/data"
 	"github.com/ixxxxoooo/TrendDash/internal/intraday"
 )
 
@@ -256,36 +254,4 @@ func (c *fiveDayMinuteChart) drawVolume(p *ui.Painter, r ui.Rect, pal chartPalet
 		h := float32(v) * scale
 		p.Fill(ui.Rect{X: xOf(i) - width/2, Y: r.Y + r.H - h, W: width, H: h}, col, 0)
 	}
-}
-
-// klineFiveDayChart 最近 5 根日 K 的放大视图。
-type klineFiveDayChart struct {
-	inner *klineChart
-}
-
-func newKlineFiveDayChart(se data.KLineSeries, ind core.KIndicator, redUp, stealth bool) chartContent {
-	n := len(se.Bars)
-	start := max(0, n-5)
-	sub := se
-	sub.Bars = se.Bars[start:]
-	view := klineView{Count: len(sub.Bars), Off: 0}
-	if view.Count == 0 {
-		view.Count = 5
-	}
-	kc := newKLineChart(sub, view, ind, redUp, stealth)
-	return &klineFiveDayChart{inner: kc}
-}
-
-func (c *klineFiveDayChart) hasVolume() bool            { return c.inner.hasVolume() }
-func (c *klineFiveDayChart) insets() (float32, float32) { return c.inner.insets() }
-func (c *klineFiveDayChart) same(o chartContent) bool   { return c.inner.same(o) }
-func (c *klineFiveDayChart) draw(p *ui.Painter, g chartGeometry, pal chartPalette) {
-	c.inner.draw(p, g, pal)
-}
-func (c *klineFiveDayChart) hoverIndex(f float32) (int, bool) { return c.inner.hoverIndex(f) }
-func (c *klineFiveDayChart) cursor(idx int) (float32, float32, bool) {
-	return c.inner.cursor(idx)
-}
-func (c *klineFiveDayChart) tooltip(idx int, pal chartPalette) []tipLine {
-	return c.inner.tooltip(idx, pal)
 }

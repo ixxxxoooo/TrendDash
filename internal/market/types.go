@@ -154,6 +154,7 @@ type ModuleResult[T any] struct {
 // Snapshot 看板一次快照。
 type Snapshot struct {
 	Breadth      ModuleResult[Breadth]
+	Turnover     ModuleResult[TurnoverInsight]
 	MarketFlow   ModuleResult[MarketFlow]
 	SectorIndIn  ModuleResult[SectorFlows]
 	SectorIndOut ModuleResult[SectorFlows]
