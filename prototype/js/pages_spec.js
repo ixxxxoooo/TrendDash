@@ -23,9 +23,9 @@
           ['主窗口', 'NavigationSplitView 两栏', 'ui.Split / ui.Sidebar + 详情;ui.Toolbar', '<span class="tag ok">保持</span>'],
           ['分时图 / K 线', 'AppKit 画布(自绘)', 'ui/chart 标尺 + Element.Draw 自绘', '<span class="tag ok">保持</span>'],
           ['悬浮迷你窗', 'NSPanel,三形态,分类面板', 'Frameless + Transparent + AlwaysOnTop + Liquid Glass', '<span class="tag ok">保持</span>'],
-          ['偏好设置', 'SwiftUI Form', 'ui.Field / Switch / Segmented / Slider / ShortcutRecorder', '<span class="tag new">优化</span> 快速跳转、快捷键可录制'],
+          ['偏好设置', 'SwiftUI Form', 'ui.Field / Switch / Segmented / Slider / ShortcutRecorder', '<span class="tag new">优化</span> 整窗设置(左导航 + 滚动高亮)、快捷键可录制'],
           ['自选管理', '分组、拖拽排序、拼音搜索', 'Element.Drag / OnDrop;拼音首字母本地索引', '<span class="tag ok">保持</span>'],
-          ['数据层', 'actor ProviderRouter:腾讯/新浪/东财/雅虎/TradingView;熔断、对冲', 'Go goroutine + context;逐个移植并复用现有 Fixtures 做表驱动测试', '<span class="tag ok">保持</span>'],
+          ['数据层', 'actor ProviderRouter:腾讯/新浪(主)/雅虎/TradingView(兜底);东财已移除;熔断、对冲', 'Go goroutine + context;逐个移植并复用现有 Fixtures 做表驱动测试', '<span class="tag ok">保持</span>'],
           ['智能刷新', '交易时段 / 午休 / 休市 / 睡眠暂停', 'Go 调度器 + 电源/锁屏事件', '<span class="tag ok">保持</span>'],
           ['存储', 'SwiftData + UserDefaults', 'JSON 文件(原子写)', '<span class="tag warn">需决策</span> JSON vs SQLite'],
           ['全局快捷键', '⌥⌘F / L / H / M,⌘,', 'mygo.GlobalShortcut.Register', '<span class="tag ok">保持</span>'],
@@ -46,7 +46,7 @@
           ['3', '平台范围', '仅 macOS / 同时 Windows、Linux', '<b>先 macOS</b>,结构上不引入平台专有假设,后续再开', '—'],
           ['4', '图标体系', 'SF Symbols(仅 macOS)/ Lucide SVG(跨平台)', '<b>SF Symbols</b>', '设计规范 → 图标'],
           ['5', '等宽数字', '字体 tnum 特性 / SF Mono / 固定宽度右对齐', '<b>开发时先验证 tnum</b>,不行则固定宽度', '设计规范 → 字体'],
-          ['6', '设置页结构', '保持单页长表单(+快速跳转)/ 改为左侧分栏', '<b>单页长表单 + 快速跳转</b>', '原型页面 → 偏好设置'],
+          ['6', '设置页结构', '保持单页长表单 / 改为左侧分栏', '<b>整窗:左侧分类导航 + 右侧长表单(滚动高亮)</b>', '原型页面 → 偏好设置'],
           ['7', '应用标识', '沿用 com.ixxxxoooo.StockMenuBar / 新 ID(如 com.ixxxxoooo.trenddash)', '<b>新 ID</b>(干净起步;旧数据靠"导入备份"迁移)', '—'],
         ]));
     },
@@ -65,7 +65,7 @@
           ['主窗口侧栏', '点击 / 拖拽 / 右键 / 过滤', '选中 / 排序(组内、跨组)/ 菜单 / 实时过滤(过滤时禁用拖拽)'],
           ['主窗口详情', '悬停图表', '十字光标 + 提示框(分时:时间 价格 涨跌 均价 成交;K 线:顶部信息条)'], ['主窗口详情', '切换分时 / 日K / 周K / 月K', '切换品种自动回分时;失败显示"立即重试"'], ['主窗口详情', '图钉 / 悬浮窗按钮', '固定到菜单栏(≤5)/ 加入悬浮窗,开启态高亮,Toast 反馈'],
           ['悬浮窗', '悬停 / 点击 / 双击 / 拖动 / 右键', '出现分类+关闭 / 胶囊与卡片轮换 / 打开详情 / 移动并记忆位置 / 菜单'], ['悬浮窗列表', '点击某行 / 双击某行', '点击展开或收起分时与 4 项统计;双击打开主窗口并定位到该标的'],
-          ['设置', '开关 / 分段 / 滑块', '即时生效、即时持久化,无"应用"按钮'], ['设置', '快速跳转芯片', '平滑滚动到分区'],
+          ['设置', '开关 / 分段 / 滑块', '即时生效、即时持久化,无"应用"按钮'], ['设置', '左侧分类导航项', '平滑滚动到分区,滚动时自动高亮'],
         ])) +
         sec('4. 刷新节奏(RefreshScheduler)', '', `<div class="card"><div style="display:flex;height:34px;border-radius:8px;overflow:hidden;font-size:11px;color:#fff;text-align:center;line-height:34px">
           <div style="flex:135;background:var(--accent)">9:15–11:30 用户间隔 3/5/10s</div><div style="flex:90;background:#8e8e93">午休 1 分钟</div><div style="flex:125;background:var(--accent)">13:00–15:05 用户间隔</div><div style="flex:100;background:#c7c7cc;color:#444">盘后 / 夜间:不轮询</div></div>

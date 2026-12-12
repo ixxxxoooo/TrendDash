@@ -54,6 +54,7 @@
   // 横轴:segs = [起点分钟, 持续分钟] 的连续交易时段,与 ARCHITECTURE 中 MinuteAxis 一致
   const AXES = {
     cn: { n: 240, segs: [[570, 120], [780, 120]], ticks: [[0, '09:30'], [60, '10:30'], [120, '11:30/13:00'], [180, '14:00'], [239, '15:00']], sess: ['09:30 – 11:30', '13:00 – 15:00'] },
+    hk: { n: 330, segs: [[570, 150], [780, 180]], ticks: [[0, '09:30'], [75, '11:00'], [150, '12:00/13:00'], [240, '14:30'], [329, '16:00']], sess: ['09:30 – 12:00', '13:00 – 16:00(香港时间)'] },
     us: { n: 390, segs: [[570, 390]], ticks: [[0, '09:30'], [130, '11:40'], [260, '13:50'], [389, '16:00']], sess: ['09:30 – 16:00(交易所当地时间)'] },
     asia: { n: 360, segs: [[540, 360]], ticks: [[0, '09:00'], [120, '11:00'], [240, '13:00'], [359, '15:00']], sess: ['09:00 – 15:00(交易所当地时间)'] },
     gfut: { n: 1380, segs: [[360, 1380]], ticks: [[0, '06:00'], [360, '12:00'], [720, '18:00'], [1080, '00:00'], [1379, '05:00']], sess: ['06:00 – 05:00(次日)'] },
@@ -74,20 +75,20 @@
     ['fuXAU', '伦敦金', 'XAU', 'LME', 'future', 'gfut', 4098.4, 1.52, 1, 'LDJ', { vol: '--', src: '新浪', fill: 0.8, ex: '伦敦' }],
     ['fuSI00Y', '纽约银', 'SI00Y', 'COMEX', 'future', 'gfut', 54.82, 2.31, 3, 'NYY', { vol: '--', src: '新浪', fill: 0.8, ex: 'COMEX' }],
     ['fuXAG', '伦敦银', 'XAG', 'LME', 'future', 'gfut', 54.1, 2.05, 3, 'LDY', { vol: '--', src: '新浪', fill: 0.8, ex: '伦敦' }],
-    ['fuAU0', '沪金主连', 'AU0', 'SHFE', 'future', 'cnfut', 962.38, 0.86, 2, 'HJZL', { vol: '31.2万手', oi: '19.6万手', src: '东财', fill: 1, ex: '上期所' }],
-    ['fuAG0', '沪银主连', 'AG0', 'SHFE', 'future', 'cnfut', 12340, 1.21, 0, 'HYZL', { vol: '88.7万手', oi: '61.0万手', src: '东财', fill: 1, ex: '上期所' }],
+    ['fuAU0', '沪金主连', 'AU0', 'SHFE', 'future', 'cnfut', 962.38, 0.86, 2, 'HJZL', { vol: '31.2万手', oi: '19.6万手', src: '新浪', fill: 1, ex: '上期所' }],
+    ['fuAG0', '沪银主连', 'AG0', 'SHFE', 'future', 'cnfut', 12340, 1.21, 0, 'HYZL', { vol: '88.7万手', oi: '61.0万手', src: '新浪', fill: 1, ex: '上期所' }],
     ['tvXAU', '现货黄金', 'XAU/USD', 'TV', 'future', 'gfut', 4101.2, 1.58, 2, 'XHHJ', { vol: 'tick量', src: 'TradingView', fill: 0.8, ex: 'TradingView' }],
-    ['gDJIA', '道琼斯', 'DJIA', '美股', 'gindex', 'us', 51621.48, 0.89, 2, 'DQS', { vol: '2.98亿股', src: '东财', fill: 0.62 }],
-    ['gIXIC', '纳斯达克', 'IXIC', '美股', 'gindex', 'us', 24310.5, 1.24, 2, 'NSDK', { vol: '49.7亿股', src: '东财', fill: 0.62 }],
-    ['gSPX', '标普500', 'SPX', '美股', 'gindex', 'us', 7102.3, 0.76, 2, 'BP500', { vol: '27.1亿股', src: '东财', fill: 0.62 }],
-    ['gN225', '日经225', 'N225', '日本', 'gindex', 'asia', 49210.6, -0.58, 2, 'RJ225', { vol: '9.4亿股', src: '东财' }],
-    ['gKS11', '韩国KOSPI', 'KS11', '韩国', 'gindex', 'asia', 4120.5, 0.32, 2, 'KOSPI', { vol: '--', src: '雅虎' }],
-    ['gKQ11', '韩国KOSDAQ', 'KQ11', '韩国', 'gindex', 'asia', 962.4, -0.41, 2, 'KOSDAQ', { vol: '--', src: '雅虎' }],
-    ['fuCU0', '沪铜', 'CU0', 'SHFE', 'future', 'cnfut', 98760, 0.62, 0, 'HT', { vol: '24.8万手', oi: '19.1万手', src: '东财', ex: '上期所' }],
+    ['gDJIA', '道琼斯', 'DJIA', '美股', 'gindex', 'us', 51621.48, 0.89, 2, 'DQS', { vol: '2.98亿股', src: '新浪', fill: 0.62 }],
+    ['gIXIC', '纳斯达克', 'IXIC', '美股', 'gindex', 'us', 24310.5, 1.24, 2, 'NSDK', { vol: '49.7亿股', src: '新浪', fill: 0.62 }],
+    ['gSPX', '标普500', 'SPX', '美股', 'gindex', 'us', 7102.3, 0.76, 2, 'BP500', { vol: '27.1亿股', src: '新浪', fill: 0.62 }],
+    ['gN225', '日经225', 'N225', '日本', 'gindex', 'asia', 49210.6, -0.58, 2, 'RJ225', { vol: '9.4亿股', src: '新浪' }],
+    ['gKS11', '韩国KOSPI', 'KS11', '韩国', 'gindex', 'asia', 4120.5, 0.32, 2, 'KOSPI', { vol: '--', src: '新浪' }],
+    ['gKQ11', '韩国KOSDAQ', 'KQ11', '韩国', 'gindex', 'asia', 962.4, -0.41, 2, 'KOSDAQ', { vol: '--', src: '新浪' }],
+    ['fuCU0', '沪铜', 'CU0', 'SHFE', 'future', 'cnfut', 98760, 0.62, 0, 'HT', { vol: '24.8万手', oi: '19.1万手', src: '新浪', ex: '上期所' }],
     ['fuLCPT', '伦铜', 'LCPT', 'LME', 'future', 'gfut', 12650, 0.41, 1, 'LT', { vol: '--', src: '新浪', fill: 0.8, ex: 'LME' }],
     ['fuHG00Y', 'COMEX铜', 'HG00Y', 'COMEX', 'future', 'gfut', 5.842, 0.55, 3, 'COMEXT', { vol: '--', src: '新浪', fill: 0.8, ex: 'COMEX' }],
-    ['fuJM0', '焦煤', 'JM0', 'DCE', 'future', 'cnfut', 1320.5, -0.88, 1, 'JM', { vol: '112.6万手', oi: '58.2万手', src: '东财', ex: '大商所' }],
-    ['fuJ0', '焦炭', 'J0', 'DCE', 'future', 'cnfut', 1910.0, -0.52, 1, 'JT', { vol: '18.4万手', oi: '4.2万手', src: '东财', ex: '大商所' }],
+    ['fuJM0', '焦煤', 'JM0', 'DCE', 'future', 'cnfut', 1320.5, -0.88, 1, 'JM', { vol: '112.6万手', oi: '58.2万手', src: '新浪', ex: '大商所' }],
+    ['fuJ0', '焦炭', 'J0', 'DCE', 'future', 'cnfut', 1910.0, -0.52, 1, 'JT', { vol: '18.4万手', oi: '4.2万手', src: '新浪', ex: '大商所' }],
     // 以下为旧版(StockMenuBar)自选里有、当前版本补进来的标的
     ['sz000001', '平安银行', '000001', 'SZ', 'stock', 'cn', 11.62, 0.43, 2, 'PAYH', { vol: '98.3万手', amt: '11.4亿', turn: '0.51%', src: '腾讯' }],
     ['sh510300', '沪深300ETF', '510300', 'SH', 'etf', 'cn', 4.452, -1.18, 3, 'HS300ETF', { vol: '312.6万手', amt: '13.9亿', turn: '1.02%', src: '腾讯' }],
@@ -107,9 +108,21 @@
     ['sz002594', '比亚迪', '002594', 'SZ', 'stock', 'cn', 312.8, -0.72, 2, 'BYD', { vol: '21.4万手', amt: '66.9亿', turn: '0.74%', src: '腾讯' }],
     ['sh601318', '中国平安', '601318', 'SH', 'stock', 'cn', 58.9, 0.51, 2, 'ZGPA', { vol: '38.1万手', amt: '22.4亿', turn: '0.35%', src: '腾讯' }],
     ['sz000858', '五粮液', '000858', 'SZ', 'stock', 'cn', 121.4, 1.05, 2, 'WLY', { vol: '12.9万手', amt: '15.7亿', turn: '0.34%', src: '腾讯' }],
-    ['gDAX', '德国DAX30', 'DAX30', '德国', 'gindex', 'asia', 24850.1, 0.28, 2, 'DGDAX30', { vol: '--', src: '雅虎' }],
-    ['gUKX', '英国富时100', 'UKX', '英国', 'gindex', 'asia', 9120.7, -0.12, 2, 'YGFS100', { vol: '--', src: '雅虎' }],
-    ['gCAC', '法国CAC40', 'CAC40', '法国', 'gindex', 'asia', 8210.3, 0.09, 2, 'FGCAC40', { vol: '--', src: '雅虎' }],
+    ['gDAX', '德国DAX30', 'DAX30', '德国', 'gindex', 'asia', 24850.1, 0.28, 2, 'DGDAX30', { vol: '--', src: '新浪' }],
+    ['gUKX', '英国富时100', 'UKX', '英国', 'gindex', 'asia', 9120.7, -0.12, 2, 'YGFS100', { vol: '--', src: '新浪' }],
+    ['gCAC', '法国CAC40', 'CAC40', '法国', 'gindex', 'asia', 8210.3, 0.09, 2, 'FGCAC40', { vol: '--', src: '新浪' }],
+    // 看板用的指数(默认不在自选里;点击看板卡片可查看详情,并可一键加入自选)
+    ['sh000688', '科创50', '000688', 'SH', 'cnindex', 'cn', 1387.14, -2.82, 2, 'KC50', { vol: '1.69亿手', amt: '1692亿', src: '腾讯' }],
+    ['sh000905', '中证500', '000905', 'SH', 'cnindex', 'cn', 6561.45, -1.14, 2, 'ZZ500', { vol: '1.80亿手', amt: '2236亿', src: '腾讯' }],
+    ['sh000852', '中证1000', '000852', 'SH', 'cnindex', 'cn', 6188.10, -0.84, 2, 'ZZ1000', { vol: '2.27亿手', amt: '3024亿', src: '腾讯' }],
+    ['sh000016', '上证50', '000016', 'SH', 'cnindex', 'cn', 2822.84, -0.83, 2, 'SZ50', { vol: '5912万手', amt: '1180亿', src: '腾讯' }],
+    ['bj899050', '北证50', '899050', 'BJ', 'cnindex', 'cn', 823.76, -1.58, 2, 'BZ50', { vol: '575万手', amt: '176亿', src: '腾讯' }],
+    ['hkHSI', '恒生指数', 'HSI', '港股', 'gindex', 'hk', 22424.43, -0.88, 2, 'HSZS', { vol: '2.14亿股', src: '腾讯' }],
+    ['hkHSTECH', '恒生科技', 'HSTECH', '港股', 'gindex', 'hk', 3549.10, 0.31, 2, 'HSKJ', { vol: '7395万股', src: '腾讯' }],
+    ['gTWII', '台湾加权', 'TWII', '台湾', 'gindex', 'asia', 38880.12, -5.31, 2, 'TWJQ', { vol: '--', src: '新浪' }],
+    ['gSTI', '新加坡海峡时报', 'STI', '新加坡', 'gindex', 'asia', 4909.15, -2.69, 2, 'XJPST', { vol: '--', src: '新浪' }],
+    ['gSENSEX', '印度孟买SENSEX', 'SENSEX', '印度', 'gindex', 'asia', 83839.77, 0.91, 2, 'YDSENSEX', { vol: '--', src: '新浪' }],
+    ['fuCHA50', '富时A50期货', 'CHA50', 'SGX', 'future', 'gfut', 12657.0, 0.41, 1, 'A50', { vol: '--', src: '新浪', fill: 0.9, ex: '新加坡' }],
     ['fuCL00Y', '纽约原油', 'CL00Y', 'NYMEX', 'future', 'gfut', 68.42, -1.1, 2, 'NYYY', { vol: '--', src: '新浪', fill: 0.8, ex: 'NYMEX' }],
   ];
   TD.symbols = {};
@@ -134,12 +147,16 @@
       opacity: 85, fade: true, clickThrough: false, autoUpdate: true, launchAtLogin: true,
       catStyle: 'full', catCollapsedStyle: 'rail', catCollapsed: false, catSummary: 'full', smartCats: true,
       alertsOn: true, alertQuietClosed: true, alertSound: true, kInd: 'vol', kAdj: 'qfq', sessionMark: true, calendarAuto: true,
+      homeView: 'board', lights: 'compact',
+      boardMods: { sentiment: true, aidx: true, flow: true, rank: true, global: true, commodity: true },
+      boardAIdx: ['sh000001', 'sz399001', 'sz399006', 'sh000688', 'sh000300', 'sh000905', 'sh000852', 'bj899050'],
+      boardGlobal: ['hkHSI', 'hkHSTECH', 'gDJIA', 'gIXIC', 'gSPX', 'gN225', 'gKS11', 'gKQ11', 'gTWII', 'gDAX', 'gUKX', 'gCAC'],
     },
     groups: TD.defaultGroups(),
     sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,
     pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false, open: null }, addGroupId: 'g1', addQuery: '',
     update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
-    mainLayout: 'tri', mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {}, styleOpen: false, catMenuOpen: false, recent: [], batch: { text: '', target: 'g1' },
+    mainLayout: 'tri', view: 'board', boardTab: 'ind', flowTab: 'in', stockTab: 'in', globalTab: 'all', flowRange: 5, setQuery: '', setSec: 'sec-look', boardEdit: false, mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {}, styleOpen: false, catMenuOpen: false, recent: [], batch: { text: '', target: 'g1' },
     alerts: [{ id: 'a1', sym: 'sh600519', kind: 'price_ge', value: 1600, repeat: 'once', on: true }, { id: 'a2', sym: 'sh000001', kind: 'pct_le', value: -2, repeat: 'daily', on: true }, { id: 'a3', sym: 'fuAU0', kind: 'price_le', value: 780, repeat: 'once', on: false }],
   });
   const KEY = 'td-proto-v5';
@@ -147,6 +164,7 @@
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { /* 忽略 */ }
   TD.state = Object.assign(defaults(), saved.persist || {});
   TD.state.prefs = Object.assign(defaults().prefs, (saved.persist || {}).prefs || {});
+  TD.state.view = TD.state.prefs.homeView === 'board' ? 'board' : 'list';
   TD.save = () => {
     const s = TD.state; const persist = { theme: s.theme, redUp: s.redUp, stealth: s.stealth, live: s.live, prefs: s.prefs, groups: s.groups, mainLayout: s.mainLayout, mainGroup: s.mainGroup, sortBy: s.sortBy, votes: s.votes, alerts: s.alerts, recent: s.recent };
     try { localStorage.setItem(KEY, JSON.stringify({ persist })); } catch (e) { /* 忽略 */ }
@@ -161,7 +179,7 @@
   if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (TD.state.theme === 'system') { TD.applyBody(); TD.render(); } });
   TD.applyBody = () => {
     const b = document.body, s = TD.state;
-    b.dataset.theme = TD.resolvedTheme(); b.dataset.redup = String(s.redUp); b.dataset.stealth = String(s.stealth);
+    b.dataset.theme = TD.resolvedTheme(); b.dataset.redup = String(s.redUp); b.dataset.stealth = String(s.stealth); b.dataset.lights = s.prefs.lights || 'compact';
     document.documentElement.style.setProperty('--float-opacity', s.prefs.opacity / 100);
   };
   // 设置值:silent 时不触发整页重绘(例如拖动滑块)
@@ -349,9 +367,8 @@
   TD.prov = [
     { id: 'tencent', name: '腾讯', lat: 86, ok: 0.998, n: 1284, fail: false, br: 'closed', cons: 0, err: '', at: 0 },
     { id: 'sina', name: '新浪', lat: 112, ok: 0.991, n: 1190, fail: false, br: 'closed', cons: 0, err: '', at: 0 },
-    { id: 'eastmoney', name: '东方财富', lat: 143, ok: 0.987, n: 966, fail: false, br: 'closed', cons: 0, err: '', at: 0 },
-    { id: 'yahoo', name: '雅虎财经', lat: 305, ok: 0.972, n: 402, fail: false, br: 'closed', cons: 0, err: '', at: 0 },
-    { id: 'tv', name: 'TradingView', lat: 188, ok: 0.995, n: 233, fail: false, br: 'closed', cons: 0, err: '', at: 0, only: '仅现货黄金' },
+    { id: 'yahoo', name: '雅虎财经', lat: 305, ok: 0.972, n: 402, fail: false, br: 'closed', cons: 0, err: '', at: 0, only: '仅日韩 K 线兜底' },
+    { id: 'tv', name: 'TradingView', lat: 188, ok: 0.995, n: 233, fail: false, br: 'closed', cons: 0, err: '', at: 0, only: '现货黄金 · 外盘 K 线' },
   ];
   TD.provTick = () => {
     const now = Date.now();
