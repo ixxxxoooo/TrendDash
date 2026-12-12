@@ -3,6 +3,7 @@ package gui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
@@ -98,7 +99,11 @@ func TestTrayInfo(t *testing.T) {
 	}
 
 	// 无固定标的:回落到仅图标(状态项永不空白),悬停提示为空。
-	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayContent = core.TrayContentSymbol; p.TrayIconTint = false; p.Pinned = nil })
+	m.UpdatePrefs(func(p *core.PrefsData) {
+		p.TrayContent = core.TrayContentSymbol
+		p.TrayIconTint = false
+		p.Pinned = nil
+	})
 	if e := m.Tray(0); e.Title != "" || e.Tint {
 		t.Errorf("无固定标的应回落为仅图标: %+v", e)
 	}
@@ -136,5 +141,57 @@ func TestHandleBackupArgs(t *testing.T) {
 	_, lines = m.HandleBackupArgs([]string{"--import-backup=/不存在.json"})
 	if len(lines) != 1 || !strings.Contains(lines[0], "导入失败") {
 		t.Errorf("不存在的文件应提示导入失败: %v", lines)
+	}
+}
+
+// 数据过期标记:只在「已有行情、刷新失败、且超过 20 秒」时出现;从未取到行情不加。
+func TestTrayStale(t *testing.T) {
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	last := now.Add(-time.Minute)
+	cases := []struct {
+		name string
+		st   core.StoreStatus
+		want bool
+	}{
+		{"正常", core.StoreStatus{Health: core.HealthOK, LastUpdate: last}, false},
+		{"刚失败一次", core.StoreStatus{Health: core.HealthStale, LastUpdate: now.Add(-5 * time.Second)}, false},
+		{"持续失败", core.StoreStatus{Health: core.HealthStale, LastUpdate: last}, true},
+		{"从未取到行情", core.StoreStatus{Health: core.HealthOffline}, false},
+	}
+	for _, c := range cases {
+		if got := isStale(c.st, now); got != c.want {
+			t.Errorf("%s: 期望 %v,实际 %v", c.name, c.want, got)
+		}
+	}
+}
+
+// 轮播时每一只的标题补到同一估算宽度,切换时状态项不抖动;非轮播不补。
+func TestTrayRotateWidthStable(t *testing.T) {
+	m := newTestModel(t)
+	m.UpdatePrefs(func(p *core.PrefsData) {
+		p.Pinned = []string{"sh000001", "sz399001", "sh600519"}
+		p.TrayContent = core.TrayContentRotate
+	})
+	var widths []float64
+	for i := range 3 {
+		widths = append(widths, titleWidth(m.Tray(i).Title))
+	}
+	for _, w := range widths {
+		if d := w - widths[0]; d > 0.5 || d < -0.5 {
+			t.Fatalf("轮播标题宽度应基本一致(±0.5em): %v", widths)
+		}
+	}
+	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayContent = core.TrayContentSymbol; p.TraySymbol = "sh000001" })
+	if got := m.Tray(0).Title; strings.HasSuffix(got, "\u2002") {
+		t.Errorf("指定标的不应补空格: %q", got)
+	}
+}
+
+func TestPadTitle(t *testing.T) {
+	if got := padTitle("abc", 0.5); got != "abc" {
+		t.Errorf("已够宽不应补: %q", got)
+	}
+	if got := padTitle("上证指数", 6); !strings.HasSuffix(got, "\u2002\u2002\u2002\u2002") {
+		t.Errorf("应补约 4 个 EN SPACE: %q", got)
 	}
 }

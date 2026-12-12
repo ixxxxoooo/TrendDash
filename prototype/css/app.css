@@ -206,6 +206,8 @@ body[data-theme="dark"] .mbar { color: #eee; }
 .sti .sep2 { opacity: .35; }
 .sti .arw { opacity: .85; font-size: 10px; }
 .sti .gly { display: inline-flex; align-items: center; }
+.sti .stack { display: inline-grid; } .sti .stack > span { grid-area: 1 / 1; } .sti .stack > .inv { visibility: hidden; }
+.sti .stale { opacity: .9; }
 .mbar-prev { display: inline-flex; align-items: center; height: 28px; padding: 0 6px; border-radius: 7px; background: var(--menubar); color: #111; border: .5px solid var(--sep); }
 body[data-theme="dark"] .mbar-prev { color: #eee; }
 .ar-up { color: var(--up); } .ar-down { color: var(--down); } .ar-flat { color: var(--t2); }
@@ -260,7 +262,7 @@ body[data-theme="dark"] .mbar-prev { color: #eee; }
 .pricerow .chg { font-size: 18px; font-weight: 600; line-height: 1.2; }
 .pricerow .meta { margin-left: auto; text-align: right; font-size: 11px; color: var(--t2); } .pricerow .meta small { display: block; color: var(--t3); font-size: 10px; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
-.stat { background: var(--card); border-radius: 10px; padding: 8px 12px; } .stat span { display: block; font-size: 11px; color: var(--t2); } .stat b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat { background: var(--card); border-radius: 10px; padding: 8px 12px; } .stat > span { display: block; font-size: 11px; color: var(--t2); } .stat b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .dcols { display: flex; gap: 16px; align-items: flex-start; } .dcols .chartcol { flex: 1; min-width: 0; } .dcols .side { width: 236px; flex: none; }
 .chart-head { display: flex; align-items: center; margin-bottom: 8px; gap: 10px; } .legend { margin-left: auto; display: flex; gap: 10px; font-size: 10px; color: var(--t2); } .legend i { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 4px; border-radius: 2px; }
 .chart { position: relative; height: 330px; } .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

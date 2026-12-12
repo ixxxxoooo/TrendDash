@@ -31,7 +31,8 @@
     const arrow = p.trayArrow ? (t === 'up' ? '▲' : t === 'down' ? '▼' : '–') : '';
     const q = (k) => TD.qtext(id, k);
     const metric = { price_pct: `${q('price')} ${q('pct')}`, price: q('price'), pct: q('pct'), chg_pct: `${q('chg')} ${q('pct')}` }[p.trayMetric] || q('price');
-    return `<span>${lab ? `<span class="nm">${lab}</span> ` : ''}${arrow ? `<span class="arw">${arrow}</span> ` : ''}${metric}</span>`;
+    const stale = ST().health === 'stale' ? ' <span class="stale">⚠︎</span>' : '';
+    return `<span>${lab ? `<span class="nm">${lab}</span> ` : ''}${arrow ? `<span class="arw">${arrow}</span> ` : ''}${metric}${stale}</span>`;
   };
   TD.stiInner = () => {
     const m = TD.trayModel(); const p = ST().prefs;
@@ -39,10 +40,12 @@
       const cls = p.trayTint && m.sym ? ' ar-' + TD.cls(m.sym, 'price') : '';
       return `<span class="gly${cls}">${TD.glyph(18)}</span>`;
     }
+    // 轮播:把池内所有标的叠在同一格里,只显示当前那只,宽度取最宽者,切换时状态项不抖动(原生实现用等宽空格补齐)。
+    if (m.content === 'rotate' && m.ids.length > 1) return `<span class="stack">${m.ids.map((id) => `<span class="${id === m.show ? '' : 'inv'}">${TD.stiText(id)}</span>`).join('')}</span>`;
     return TD.stiText(m.show);
   };
   TD.statusItem = (o = {}) => `<div class="sti mono-mode ${o.on ? 'on' : ''}" data-sti="1" data-act="${o.act || 'toggle'}" ${o.act ? '' : 'data-k="popOpen"'} data-ctx="sti:x" title="${TD.trayTip()}">${TD.stiInner()}</div>`;
-  TD.trayTip = () => ST().prefs.pinned.filter((id) => SY(id)).map((id) => `${SY(id).name}  ${TD.val(id, 'price')}  ${TD.val(id, 'pct')}`).join('&#10;') || 'TrendDash';
+  TD.trayTip = () => (ST().health === 'stale' ? '行情暂不可用 · 显示 14:32:10 的数据&#10;' : '') + (ST().prefs.pinned.filter((id) => SY(id)).map((id) => `${SY(id).name}  ${TD.val(id, 'price')}  ${TD.val(id, 'pct')}`).join('&#10;') || 'TrendDash');
   TD.refreshSti = () => TD.$$('[data-sti]').forEach((el) => { el.innerHTML = TD.stiInner(); el.title = TD.trayTip().replace(/&#10;/g, '\n'); });
 
   /* ---------- 搜索结果(Popover 与"添加自选"共用) ---------- */

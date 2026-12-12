@@ -24,16 +24,16 @@
         ${st.popOpen ? `<div class="movable" data-movable="scene-pop" data-handle=".pop-foot" style="${mv('scene-pop', 560, 30)}z-index:40">${TD.popoverHtml()}</div>` : ''}
         ${st.prefs.floatingVisible ? `<div class="movable" data-movable="scene-float" style="${mv('scene-float', 800, 560)}z-index:35">${TD.floatHtml()}</div>` : ''}
         </div><div class="stage-cap">桌面为模拟壁纸;主窗口可拖标题区移动,悬浮窗可整体拖动,Popover 可拖底部状态栏。</div>` +
-        tips(['点击菜单栏状态项(行情文字)开关 Popover;<b>右键</b>状态项弹出菜单', '在 Popover 里悬停某行 0.35 秒,展开分时缩略图;点击行固定展开;<b>右键</b>行出菜单', '主窗口侧栏点击切换品种,右键行 / 分组头;顶部 + 添加自选;左下角齿轮打开偏好设置', '悬浮窗悬停出现「分类」「关闭」按钮;点分类在左侧展开面板;列表形态悬停某行展开分时图', '在主窗口给某品种点「固定到菜单栏」,菜单栏状态项立刻出现(最多 2 只,超出挤掉最早的)']);
+        tips(['点击菜单栏状态项(行情文字)开关 Popover;<b>右键</b>状态项弹出菜单', '在 Popover 里悬停某行 0.35 秒,展开分时缩略图;点击行固定展开;<b>右键</b>行出菜单', '主窗口侧栏点击切换品种,右键行 / 分组头;顶部 + 添加自选;左下角齿轮打开偏好设置', '悬浮窗悬停出现「分类」「关闭」按钮;点分类在左侧展开面板;列表形态悬停某行展开分时图', '在主窗口给某品种点「固定到菜单栏」,菜单栏状态项立刻出现(最多 5 只,超出挤掉最早的)']);
     },
   });
 
   /* ================= 菜单栏 ================= */
   // 用覆盖后的偏好渲染一个状态项(静态预览用),不改动真实状态。
   const stiWith = (over, dark) => {
-    const st = ST(); const keep = st.prefs; const idx = st.menuIdx;
+    const st = ST(); const keep = st.prefs; const idx = st.menuIdx; const health = st.health; if (over.health) st.health = over.health;
     st.prefs = Object.assign({}, keep, over); if (over.menuIdx != null) st.menuIdx = over.menuIdx;
-    try { return `<div class="mbar-prev ${dark ? 'dark-bar' : ''}"><div class="sti mono-mode" style="cursor:default">${TD.stiInner()}</div></div>`; } finally { st.prefs = keep; st.menuIdx = idx; }
+    try { return `<div class="mbar-prev ${dark ? 'dark-bar' : ''}"><div class="sti mono-mode" style="cursor:default">${TD.stiInner()}</div></div>`; } finally { st.prefs = keep; st.menuIdx = idx; st.health = health; }
   };
   TD.reg({
     id: 'menubar', group: G, title: '菜单栏状态项', h1: '菜单栏状态项',
@@ -43,15 +43,19 @@
       const card = (title, desc, html) => `<div class="card"><b>${title}</b><div style="margin:10px 0">${html}</div><p class="muted" style="font-size:12px;margin:0">${desc}</p></div>`;
       return sec('1. 显示内容(三选一)', '对应设置 → 菜单栏 → 显示内容。', `<div class="grid g3">
         ${card('指定标的(默认)', '固定显示你指定的那一只;文字模式没有图标。', stiWith({ trayContent: 'symbol', traySymbol: 'sh000001' }))}
-        ${card('轮播', '每 5 秒切换下一只菜单栏标的,占用宽度恒定。至少固定 2 只才生效。', stiWith({ trayContent: 'rotate', menuIdx: 1, pinned: two }))}
+        ${card('轮播', '每 5 秒切换下一只菜单栏标的。宽度按池内最宽的一只固定,切换时不抖动、不挤动旁边的状态项。至少固定 2 只才生效。', stiWith({ trayContent: 'rotate', menuIdx: 1, pinned: two }))}
         ${card('仅图标', '只显示 TrendDash 图标(模板图标,随菜单栏明暗自动变色)。需要时点开 Popover 查看。', stiWith({ trayContent: 'icon' }))}</div>`) +
         sec('2. 「显示信息」与「名称标识」', '文字模式下可自由组合,下表为 4 × 3 的典型结果。', tbl(['显示信息 \\ 名称标识', '名称', '代码', '不显示'], [['价格 + 涨跌幅', ...['name', 'code', 'none'].map((l) => stiWith({ trayContent: 'symbol', label: l, trayMetric: 'price_pct' }))], ['仅价格', ...['name', 'code', 'none'].map((l) => stiWith({ trayContent: 'symbol', label: l, trayMetric: 'price' }))], ['仅涨跌幅', ...['name', 'code', 'none'].map((l) => stiWith({ trayContent: 'symbol', label: l, trayMetric: 'pct' }))], ['涨跌额 + 涨跌幅', ...['name', 'code', 'none'].map((l) => stiWith({ trayContent: 'symbol', label: l, trayMetric: 'chg_pct' }))]].map((r) => r.map((c, i) => (i === 0 ? `<b>${c}</b>` : `<div style="min-width:200px">${c}</div>`))))) +
         sec('3. 涨跌方向怎么表达', 'MyGO 的托盘标题是纯文本(系统绘制,无法给局部文字着色),所以不再用「彩色箭头图标 + 文字」的混合方案(图标与文字并排违反「文字模式不带图标」)。改为:', `<div class="grid g2">
         <div class="card"><b>文字模式:▲ / ▼ 箭头(默认开)</b><div style="margin:10px 0">${stiWith({ trayContent: 'symbol', trayArrow: true })}<div style="height:6px"></div>${stiWith({ trayContent: 'symbol', trayArrow: true, traySymbol: 'sz399001' })}</div><p class="muted" style="font-size:12px;margin:0">用字符表达方向,不依赖颜色,色盲与摸鱼模式下同样清晰;可在设置里关闭。</p></div>
         <div class="card"><b>图标模式:可选「随涨跌着色」</b><div style="margin:10px 0;display:flex;gap:10px">${['up', 'down', 'flat'].map((tr) => `<div class="mbar-prev"><div class="sti mono-mode" style="cursor:default"><span class="gly ar-${tr}">${TD.glyph(18)}</span></div></div>`).join('')}</div><p class="muted" style="font-size:12px;margin:0">关闭时是单色模板图标(推荐,最「原生」);开启后按所选标的涨跌显示红 / 绿 / 灰,是图标模式下唯一的行情信号。</p></div></div>`) +
         sec('4. 浅色 / 深色菜单栏', '', `<div class="grid g2"><div class="card"><b>浅色菜单栏</b><div style="margin:10px 0;display:flex;gap:10px;flex-wrap:wrap">${stiWith({ trayContent: 'symbol' })}${stiWith({ trayContent: 'icon' })}</div></div><div class="card"><b>深色菜单栏</b><div style="margin:10px 0;display:flex;gap:10px;flex-wrap:wrap">${stiWith({ trayContent: 'symbol' }, true)}${stiWith({ trayContent: 'icon' }, true)}</div></div></div>`) +
-        sec('5. 交互', '', tbl(['操作', '反馈'], [['左键点击', '切换 Popover(再次点击 / Esc / 点外部关闭)'], ['右键点击', '菜单:打开主面板 · <b>菜单栏显示 ▸</b>(仅图标 / 轮播 / 各标的,✓ 标记当前)· 悬浮迷你窗 ⌥⌘F · 偏好设置 ⌘, · 检查更新… · 退出'], ['悬停', 'Tooltip:每只菜单栏标的一行「名称 价格 涨跌幅」'], ['价格变化', '只更新文字,不闪烁;数字等宽,避免宽度抖动'], ['无菜单栏标的', '自动回落为仅图标,绝不出现空白状态项'], ['数据暂缺', '文字模式显示「名称 -- --」,恢复后立即更新']])) +
-        `<div class="note"><b>设计建议(已采纳到本版):</b>① 去掉「固定 2 只并列」——菜单栏寸土寸金,带刘海的机型会把放不下的状态项直接藏掉,并列最容易被挤没;改为单只 + 轮播。② 「紧凑模式」并入「名称标识 → 不显示」,少一个开关。③ 菜单栏标的上限由 2 提到 5(服务轮播)。</div>
+        sec('5. 数据异常时怎么提示', '托盘标题是纯文本,没法变灰也没法加红点。所以不再用「文字灰化 / 红点」,改为<b>只在文字末尾加一个 ⚠︎</b>,原因放在悬停提示里。', `<div class="grid g3">
+          <div class="card"><b>正常</b><div style="margin:10px 0">${stiWith({ trayContent: 'symbol' })}</div><p class="muted" style="font-size:12px;margin:0">每 3 秒刷新。休市时数字就是收盘价,不加任何标记。</p></div>
+          <div class="card"><b>数据过期(刷新持续失败)</b><div style="margin:10px 0">${stiWith({ trayContent: 'symbol', health: 'stale' })}</div><p class="muted" style="font-size:12px;margin:0">已有行情但最近 20 秒以上都没刷新成功:显示最后一次数据 + ⚠︎;悬停提示首行「行情暂不可用 · 显示 14:32:10 的数据」。恢复后自动消失。</p></div>
+          <div class="card"><b>从未取到行情</b><div style="margin:10px 0"><div class="mbar-prev"><div class="sti mono-mode" style="cursor:default"><span>上证指数 -- --</span></div></div></div><p class="muted" style="font-size:12px;margin:0">文字显示「名称 -- --」,不加 ⚠︎(--已经说明没有数据)。睡眠 / 锁屏时系统不显示菜单栏,无需特殊处理。</p></div></div>`) +
+        sec('6. 交互', '', tbl(['操作', '反馈'], [['左键点击', '切换 Popover(再次点击 / Esc / 点外部关闭)'], ['右键点击', '菜单:打开主面板 · <b>菜单栏显示 ▸</b>(仅图标 / 轮播 / 各标的,✓ 标记当前)· 悬浮迷你窗 ⌥⌘F · 偏好设置 ⌘, · 检查更新… · 退出'], ['悬停', 'Tooltip:每只菜单栏标的一行「名称 价格 涨跌幅」'], ['价格变化', '只更新文字,不闪烁;数字等宽,避免宽度抖动'], ['无菜单栏标的', '自动回落为仅图标,绝不出现空白状态项'], ['数据暂缺', '文字模式显示「名称 -- --」,恢复后立即更新'], ['数据过期', '文字末尾加 ⚠︎,悬停提示首行说明原因;恢复后自动消失'], ['休市', '不做任何标记:数字即收盘价;悬停提示可看到各标的最新值']])) +
+        `<div class="note"><b>设计建议(已采纳到本版):</b>① 去掉「固定 2 只并列」——菜单栏寸土寸金,带刘海的机型会把放不下的状态项直接藏掉,并列最容易被挤没;改为单只 + 轮播。② 「紧凑模式」并入「名称标识 → 不显示」,少一个开关。③ 菜单栏标的上限由 2 提到 5(服务轮播)。④ <b>去掉「休市文字灰化 / 状态栏红点」</b>——纯文本标题做不到,改为 ⚠︎ + 悬停说明。⑤ <b>轮播改为固定宽度</b>——原先标的名称长短不一,切换时状态项宽度跳变,会把菜单栏里其他图标挤得左右抖动。⑥ <b>统计格数值恢复涨跌着色</b>——原型里 CSS 选择器误伤,今开 / 最高 / 最低显示成灰色小字,与「按相对昨收着色」的规格不符。</div>
         <div class="stage-cap" style="margin-top:12px">${TD.statusItem({ act: 'noop' })}<span class="hint" style="margin-left:10px">上面的状态项为「当前设置」实时预览(受「偏好设置 → 菜单栏」控制)</span></div>`;
     },
   });
@@ -177,9 +181,9 @@
       const tile = (t, body) => `<div class="state-tile"><h5>${t}</h5><div>${body}</div></div>`;
       const foot = (dot, txt) => `<div class="pop-foot" style="border:.5px solid var(--sep);border-radius:8px"><span class="dot ${dot}"></span>${txt}</div>`;
       return `<div class="grid g3">
-        ${tile('① 休市', `<div class="row"><b style="font-size:20px" class="num up">1312.97</b><span class="tag">已收盘</span></div><div class="muted" style="font-size:12px;margin-top:6px">时间显示「已收盘 15:00:00 · 休市」;不再轮询,菜单栏文字灰化;图表保留当日走势。</div>`)}
-        ${tile('② 数据源全部熔断', foot('bad', '行情暂不可用 · 3 秒后重试') + `<div class="muted" style="font-size:12px;margin-top:8px">全部熔断时 fail-open(仍尝试请求);界面保留最后一次数据并打灰,状态栏红点。</div>`)}
-        ${tile('③ 离线', foot('', '离线 · 显示 14:32:10 的数据') + `<div class="muted" style="font-size:12px;margin-top:8px">网络恢复自动刷新;菜单栏时间戳淡化。</div>`)}
+        ${tile('① 休市', `<div class="row"><b style="font-size:20px" class="num up">1312.97</b><span class="tag">已收盘</span></div><div class="muted" style="font-size:12px;margin-top:6px">时间显示「已收盘 15:00:00 · 休市」;不再轮询;菜单栏照常显示收盘价(不加标记);图表保留当日走势。</div>`)}
+        ${tile('② 数据源全部熔断', foot('bad', '行情暂不可用 · 3 秒后重试') + `<div class="muted" style="font-size:12px;margin-top:8px">全部熔断时 fail-open(仍尝试请求);界面保留最后一次数据,Popover 状态点变红;菜单栏文字末尾加 ⚠︎,悬停提示说明原因。</div>`)}
+        ${tile('③ 离线', foot('', '离线 · 显示 14:32:10 的数据') + `<div class="muted" style="font-size:12px;margin-top:8px">网络恢复自动刷新;已有数据时同样在菜单栏文字末尾加 ⚠︎。</div>`)}
         ${tile('④ 睡眠 / 锁屏 / 屏保', foot('warn', '已暂停(锁屏)· 解锁后立即刷新') + `<div class="muted" style="font-size:12px;margin-top:8px">调度器暂停;低电量 / 高热时刷新间隔翻倍并在状态栏提示「省电」。</div>`)}
         ${tile('⑤ 首次使用 · 空自选', `<div style="text-align:center;padding:6px 0">${I('star', 30)}<div style="margin:6px 0 10px">还没有自选</div><div class="row wrap" style="justify-content:center"><span class="chip">+ 上证指数</span><span class="chip">+ 纳斯达克</span><span class="chip">+ 纽约金</span></div></div><div class="muted" style="font-size:12px">默认预置「自选A / 贵金属 / 全球指数」三个分组;上证指数默认固定到菜单栏,装完即见行情。</div>`)}
         ${tile('⑥ 搜索无结果', `<div class="pop-empty" style="height:auto;padding:6px 0">${I('search', 22)}<br>没有找到「zzzz」<br><span class="faint">试试拼音首字母(GZMT)、中文名或 6 位代码</span></div>`)}

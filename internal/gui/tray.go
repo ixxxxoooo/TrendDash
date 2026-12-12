@@ -3,6 +3,8 @@ package gui
 import (
 	"fmt"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
@@ -25,6 +27,20 @@ type TrayInfo struct {
 	ToolTip string
 	// RedUp / Stealth 当前偏好,决定着色图标的配色。
 	RedUp, Stealth bool
+	// Stale 显示的是过期数据(已有行情但持续刷新失败);文字模式下标题末尾会带 ⚠︎。
+	Stale bool
+}
+
+// staleAfter 刷新持续失败超过多久才认为数据过期(避免单次抖动就出现 ⚠︎)。
+const staleAfter = 20 * time.Second
+
+// staleMark 数据过期标记。托盘标题是纯文本,没法变灰或加红点,只能用字符。
+const staleMark = "⚠︎"
+
+// isStale 已有行情、最近一次刷新失败,且距上次成功超过 staleAfter。
+// 从未取到行情(HealthOffline)不算:标题里的「--」已经说明没有数据。
+func isStale(st core.StoreStatus, now time.Time) bool {
+	return st.Health == core.HealthStale && !st.LastUpdate.IsZero() && now.Sub(st.LastUpdate) > staleAfter
 }
 
 // RotateEnabled 是否需要 5 秒轮播(显示内容为轮播且菜单栏标的不少于 2 只)。
@@ -43,7 +59,12 @@ func (m *Model) Tray(rotate int) TrayInfo {
 			syms = append(syms, sym)
 		}
 	}
+	status := m.Store.Status()
+	info.Stale = isStale(status, time.Now())
 	info.ToolTip = m.trayToolTip(syms)
+	if info.Stale {
+		info.ToolTip = "行情暂不可用 · 显示 " + fmtClock(status.LastUpdate) + " 的数据\n" + info.ToolTip
+	}
 
 	// 没有任何菜单栏标的时回落到仅图标,保证状态项永远可见。
 	if len(syms) == 0 {
@@ -61,7 +82,70 @@ func (m *Model) Tray(rotate int) TrayInfo {
 		shown = syms[rotate%len(syms)]
 	}
 	info.Title = m.trayTitle(shown, p)
+	if info.Stale {
+		info.Title += " " + staleMark
+	}
+	if p.TrayContent == core.TrayContentRotate && len(syms) > 1 {
+		info.Title = m.padRotate(info.Title, syms, p, info.Stale)
+	}
 	return info
+}
+
+// padRotate 轮播时把标题补到池内最宽那一只的宽度:否则每次切换状态项宽度跳变,
+// 会把菜单栏里其他图标挤得左右抖动。用 EN SPACE(约 0.5em)在末尾补齐,按字形宽度估算。
+func (m *Model) padRotate(title string, syms []data.Symbol, p core.PrefsData, stale bool) string {
+	widest := 0.0
+	for _, sym := range syms {
+		t := m.trayTitle(sym, p)
+		if stale {
+			t += " " + staleMark
+		}
+		widest = max(widest, titleWidth(t))
+	}
+	return padTitle(title, widest)
+}
+
+// padTitle 在末尾补 EN SPACE,使估算宽度不小于 width(单位 em)。
+func padTitle(title string, width float64) string {
+	gap := width - titleWidth(title)
+	if gap < 0.25 {
+		return title
+	}
+	return title + strings.Repeat("\u2002", int(gap/0.5+0.5))
+}
+
+// titleWidth 估算菜单栏文字的宽度(em)。只用于补齐轮播宽度,不要求精确:
+// 汉字 1em,数字与字母约 0.6em,标点更窄,▲▼ 与 ⚠︎ 接近 0.8~1em。
+func titleWidth(s string) float64 {
+	w := 0.0
+	for _, r := range s {
+		switch {
+		case unicode.Is(unicode.Han, r) || r > 0x2FFF && r < 0xFF00:
+			w += 1.0
+		case r == '▲' || r == '▼':
+			w += 0.8
+		case r == '⚠':
+			w += 1.0
+		case r == '\uFE0E':
+		case unicode.IsDigit(r) || unicode.IsUpper(r):
+			w += 0.62
+		case unicode.IsLetter(r):
+			w += 0.56
+		case r == '.' || r == ',' || r == ':' || r == '-' || r == '–':
+			w += 0.3
+		case r == '%':
+			w += 0.85
+		case r == '+':
+			w += 0.6
+		case r == ' ':
+			w += 0.25
+		case r == '\u2002':
+			w += 0.5
+		default:
+			w += 0.6
+		}
+	}
+	return w
 }
 
 // traySymbol 「指定标的」模式要显示的那一只;设置里的值失效时取第一只。
