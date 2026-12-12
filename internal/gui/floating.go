@@ -24,6 +24,7 @@ const (
 	floatResizeShrinkDelay = floatCardMotionDur + 60*time.Millisecond
 	floatCatWidth          = 124
 	floatCatGap            = 8
+	floatDragSlop          = 4 // 按住移动超过这么多 pt 才算拖动
 	floatCatRowH           = 26
 	// FloatingCategoryAll 「全部自选」分类的特殊标识。
 	FloatingCategoryAll = "all"
@@ -237,25 +238,21 @@ func (m *Model) floatCard(c *ui.Context, st *floatState, syms *ui.Memo[[]string]
 		}
 		return list[st.cycle.Get()%len(list)]
 	}
-	// 点击轮换下一只,双击打开主面板定位到当前这只。
-	cycleOnPointer := func(e ui.PointerEvent) {
-		if e.Kind != ui.PointerPress || e.Button != 0 {
-			return
-		}
+	// 点击轮换下一只,双击打开主面板定位到当前这只;按住拖动则移动悬浮窗(见 floatPointer)。
+	cycleOnPointer := m.floatPointer(func(clicks int) {
 		n := len(syms.Peek())
 		if n == 0 {
 			return
 		}
-		switch {
-		case e.Clicks >= 2:
+		if clicks >= 2 {
 			st.cycle.Update(func(i int) int { return (i - 1 + n) % n })
 			if m.Hooks.OpenMain != nil {
 				m.Hooks.OpenMain(syms.Peek()[st.cycle.Peek()%n])
 			}
-		default:
-			st.cycle.Update(func(i int) int { return (i + 1) % n })
+			return
 		}
-	}
+		st.cycle.Update(func(i int) int { return (i + 1) % n })
+	})
 	opaque := func() float64 { return m.PrefsSig.Get().FloatingOpacity }
 	faded := ui.NewMemo(func() bool {
 		return m.PrefsSig.Get().FloatingFade && !st.hovered.Get() && !st.catHover.Get()
@@ -274,7 +271,7 @@ func (m *Model) floatCard(c *ui.Context, st *floatState, syms *ui.Memo[[]string]
 			}
 			return 1
 		}),
-	).OnHover(onHover).ContextMenu(func(menu *ui.Menu) { m.floatMenu(menu, c) }).Children(func() {
+	).OnHover(onHover).OnPointer(m.floatPointer(nil)).ContextMenu(func(menu *ui.Menu) { m.floatMenu(menu, c) }).Children(func() {
 		ui.Show(func() bool { return len(syms.Get()) == 0 }, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Text(func() string {
@@ -308,6 +305,51 @@ func (m *Model) floatCard(c *ui.Context, st *floatState, syms *ui.Memo[[]string]
 			})
 		})
 	})
+}
+
+// floatPointer 悬浮窗里所有可点区域共用的指针处理:
+// 按住并移动超过 4pt 就是「拖动」,移动整个悬浮窗,松手不触发点击;没移动就在松手时算一次点击(带连击数)。
+// 点击放到松手时才执行,这样一次拖动不会先误触发「展开 / 轮换」。onClick 为 nil 时只负责拖动(空白处)。
+func (m *Model) floatPointer(onClick func(clicks int)) func(ui.PointerEvent) {
+	var down, dragging bool
+	var clicks int
+	var px, py float32
+	return func(e ui.PointerEvent) {
+		switch e.Kind {
+		case ui.PointerPress:
+			if e.Button != 0 {
+				return
+			}
+			down, dragging, clicks = true, false, e.Clicks
+			px, py = e.Window.X, e.Window.Y
+			if m.Hooks.FloatDragBegin != nil {
+				m.Hooks.FloatDragBegin()
+			}
+		case ui.PointerMove:
+			if !down {
+				return
+			}
+			if !dragging {
+				dx, dy := e.Window.X-px, e.Window.Y-py
+				if dx*dx+dy*dy < floatDragSlop*floatDragSlop {
+					return
+				}
+				dragging = true
+			}
+			if m.Hooks.FloatDragMove != nil {
+				m.Hooks.FloatDragMove()
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			if !down {
+				return
+			}
+			moved := dragging
+			down, dragging = false, false
+			if e.Kind == ui.PointerRelease && !moved && onClick != nil {
+				onClick(clicks)
+			}
+		}
+	}
 }
 
 // floatMiniBtn 16x16 圆形小按钮。
@@ -452,11 +494,8 @@ func (m *Model) floatList(st *floatState, syms *ui.Memo[[]string]) {
 			expanded := func() bool { return st.hoverSym.Get() == full }
 			// before 记录第一下点击之前的展开状态,双击的第二下据此还原,避免「展开又收起」闪一下。
 			before := ""
-			ui.Column().Style(s.Width(s.Fill), s.PaddingX(2), s.Cursor(s.CursorPointer)).OnPointer(func(e ui.PointerEvent) {
-				if e.Kind != ui.PointerPress || e.Button != 0 {
-					return
-				}
-				if e.Clicks >= 2 {
+			ui.Column().Style(s.Width(s.Fill), s.PaddingX(2), s.Cursor(s.CursorPointer)).OnPointer(m.floatPointer(func(clicks int) {
+				if clicks >= 2 {
 					st.hoverSym.Set(before)
 					if m.Hooks.OpenMain != nil {
 						m.Hooks.OpenMain(full)
@@ -469,7 +508,7 @@ func (m *Model) floatList(st *floatState, syms *ui.Memo[[]string]) {
 				} else {
 					st.hoverSym.Set(full)
 				}
-			}).Children(func() {
+			})).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(floatListRowH), s.PaddingX(10), s.Gap(6), s.Align(s.Center), s.Radius(6),
 					fadeColors, s.Hover(s.Background(colHover)), s.When(expanded, s.Background(colCard))).Children(func() {
 					ui.Text(func() string { return m.nameOf(full, q.Get()) }).Style(s.Width(70), s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))

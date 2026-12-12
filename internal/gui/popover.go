@@ -71,7 +71,7 @@ func (m *Model) PopoverView() func() {
 			hairline()
 
 			ui.Show(searching.Get, func() {
-				ui.ScrollView().Style(s.Height(344), s.Width(s.Fill)).Children(func() {
+				ui.ScrollView().Style(s.Height(m.popoverListHeight), s.Width(s.Fill)).Children(func() {
 					m.searchResults(sv, curGroup.Get, func(name, group string, added bool) {
 						if added {
 							c.Toast(fmt.Sprintf("已添加「%s」到「%s」", name, group))
@@ -150,9 +150,14 @@ func (m *Model) popoverList(c *ui.Context, cur *ui.Memo[string], clickOpen *ui.S
 	})
 	empty := ui.NewMemo(func() bool { return len(items.Get()) == 0 })
 	ui.Show(empty.Get, func() {
-		emptyHint("star", "该分组还没有自选,在上方搜索并点击 + 添加", "")
+		// 空分组也占满同样高度,切换分类时 Popover 不会变高变矮。
+		ui.Column().Style(s.Height(m.popoverListHeight), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			emptyHint("star", "该分组还没有自选,在上方搜索并点击 + 添加", "")
+		})
 	}, func() {
-		ui.ScrollView().Style(s.MaxHeight(372), s.Width(s.Fill), s.PaddingY(2), s.Grow(0)).Children(func() {
+		// 列表区高度固定(不随分类、展开而变):菜单栏弹窗是原生窗口,窗口尺寸没法跟着内容做动画,
+		// 内容高度一变窗口就「啪」地跳一下,所以展开只在这块固定区域里发生,多出来的部分滚动。
+		ui.ScrollView().Style(s.Height(m.popoverListHeight), s.Width(s.Fill), s.PaddingY(2), s.Grow(0)).Children(func() {
 			ui.For(items.Get, func(it core.WatchItem) string { return it.ID }, func(it core.WatchItem) {
 				m.popoverRow(c, it, clickOpen)
 			})
@@ -382,4 +387,35 @@ func intervalText(label string) string {
 		return "待命"
 	}
 	return label
+}
+
+// 列表区高度的取值范围与展开区预留(与 expandedPanel 的高度一致)。
+const (
+	popoverListMinH   = 250
+	popoverListMaxH   = 420
+	popoverExpandRoom = 100
+)
+
+// popoverRowHeight 一行的高度(极简模式 30,否则 46)。
+func popoverRowHeight(minimal bool) float32 {
+	if minimal {
+		return 30
+	}
+	return 46
+}
+
+// PopoverListHeight 列表区的固定高度:按「标的最多的那个分组」算(行数 × 行高 + 一行展开的空间),
+// 限制在 [250, 420]。所有分组共用这一个高度,所以切换分类、展开收起都不会改变窗口尺寸。
+func PopoverListHeight(maxItems int, minimal bool) float32 {
+	h := float32(maxItems)*popoverRowHeight(minimal) + popoverExpandRoom + 4
+	return min(max(h, popoverListMinH), popoverListMaxH)
+}
+
+// popoverListHeight 响应式的列表区高度(分组增删、极简模式切换时才会变)。
+func (m *Model) popoverListHeight() s.Length {
+	maxItems := 0
+	for _, g := range m.GroupsSig.Get() {
+		maxItems = max(maxItems, len(g.Items))
+	}
+	return s.Px(PopoverListHeight(maxItems, m.PrefsSig.Get().PopoverMinimal))
 }

@@ -65,6 +65,10 @@ type Hooks struct {
 	ApplyFloating func()
 	// ResizeFloating 悬浮窗内容尺寸变化时调整窗口(保持右上角不动)。
 	ResizeFloating func(w, h float32)
+	// FloatDragBegin / FloatDragMove 悬浮窗「按住拖动」:Begin 记下按下时的鼠标与窗口位置,
+	// Move 按鼠标相对按下点的位移(屏幕绝对坐标)移动窗口,不会随窗口移动累积误差。
+	FloatDragBegin func()
+	FloatDragMove  func()
 	// PickSavePath 弹出系统「存储」面板选择备份导出路径;取消时回调 ok=false。
 	PickSavePath func(suggested string, done func(path string, ok bool))
 	// PickOpenPath 弹出系统「打开」面板选择备份文件;取消时回调 ok=false。

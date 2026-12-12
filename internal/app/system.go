@@ -96,6 +96,8 @@ func (a *App) wireHooks() {
 		SetLaunchAtLogin: mygo.App.SetOpenAtLogin,
 		ApplyFloating:    a.applyFloating,
 		ResizeFloating:   a.resizeFloating,
+		FloatDragBegin:   a.floatDragBegin,
+		FloatDragMove:    a.floatDragMove,
 		PickSavePath:     a.pickSavePath,
 		PickOpenPath:     a.pickOpenPath,
 	}

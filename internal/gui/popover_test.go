@@ -67,3 +67,24 @@ func TestPopoverRemembersGroup(t *testing.T) {
 		t.Errorf("应记住分组 %q,实际 %q", gs[1].ID, got)
 	}
 }
+
+// 列表区高度只取决于「最大分组」,与当前分组、展开状态无关,切换分类不会让窗口变高变矮。
+func TestPopoverListHeight(t *testing.T) {
+	cases := []struct {
+		items   int
+		minimal bool
+		want    float32
+	}{
+		{0, false, popoverListMinH},
+		{3, false, popoverListMinH},
+		{6, false, 6*46 + popoverExpandRoom + 4},
+		{12, false, popoverListMaxH},
+		{8, true, 8*30 + popoverExpandRoom + 4},
+		{40, true, popoverListMaxH},
+	}
+	for _, c := range cases {
+		if got := PopoverListHeight(c.items, c.minimal); got != c.want {
+			t.Errorf("PopoverListHeight(%d, %v) = %v,应为 %v", c.items, c.minimal, got, c.want)
+		}
+	}
+}

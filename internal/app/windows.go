@@ -234,6 +234,26 @@ func (a *App) resizeFloating(w, h float32) {
 	a.float.SetPosition(x+ow-nw, y)
 }
 
+// floatDragBegin 按下悬浮窗时记下鼠标与窗口的屏幕位置。
+func (a *App) floatDragBegin() {
+	if a.float == nil {
+		return
+	}
+	c := mygo.Screen.CursorScreenPoint()
+	x, y := a.float.Position()
+	a.dragCursor, a.dragWin = c, mygo.Point{X: x, Y: y}
+}
+
+// floatDragMove 窗口跟着鼠标走:新位置 = 按下时的窗口位置 + 鼠标相对按下点的位移。
+// 用屏幕绝对坐标算,窗口移动本身不会影响下一次计算,不会越拖越偏。
+func (a *App) floatDragMove() {
+	if a.float == nil {
+		return
+	}
+	c := mygo.Screen.CursorScreenPoint()
+	a.float.SetPosition(a.dragWin.X+c.X-a.dragCursor.X, a.dragWin.Y+c.Y-a.dragCursor.Y)
+}
+
 // ---------- 老板键 ----------
 
 // toggleBossKey 老板键:一键隐藏 Popover、主窗口与悬浮窗;再按一次恢复(主线程)。

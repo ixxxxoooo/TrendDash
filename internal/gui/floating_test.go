@@ -142,3 +142,38 @@ func TestFloatWindowSizeShowsAllCategories(t *testing.T) {
 		t.Errorf("面板收起时应为卡片尺寸,实际 %v x %v", w, h)
 	}
 }
+
+// 按住拖动:移动超过阈值就移动窗口且不触发点击;不动则松手算一次点击。
+func TestFloatingDragMovesWindow(t *testing.T) {
+	m, tt, _ := newFloatTester(t, core.StyleCapsule, 232, 34)
+	var begins, moves int
+	m.Hooks.FloatDragBegin = func() { begins++ }
+	m.Hooks.FloatDragMove = func() { moves++ }
+	r, ok := tt.Find("贵州茅台")
+	if !ok {
+		t.Fatal("找不到胶囊内容")
+	}
+	p := r.Center()
+	tt.PressButton(p, 0, 1)
+	for i := 1; i <= 5; i++ {
+		tt.MoveTo(ui.Point{X: p.X + float32(i)*8, Y: p.Y})
+	}
+	tt.ReleaseButton(ui.Point{X: p.X + 40, Y: p.Y}, 0)
+	settle(tt)
+	if begins != 1 || moves == 0 {
+		t.Errorf("拖动应回调 Begin 一次、Move 多次,实际 %d / %d", begins, moves)
+	}
+	if !tt.HasText("贵州茅台") {
+		t.Errorf("拖动不应触发点击轮换,实际 %q", tt.Texts())
+	}
+	// 没有移动的点击仍然轮换。
+	moves = 0
+	tt.ClickAt(ui.Point{X: p.X, Y: p.Y})
+	settle(tt)
+	if moves != 0 {
+		t.Error("单击不应移动窗口")
+	}
+	if tt.HasText("贵州茅台") {
+		t.Errorf("单击应轮换到下一只,实际 %q", tt.Texts())
+	}
+}

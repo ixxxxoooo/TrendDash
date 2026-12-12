@@ -51,6 +51,8 @@ type App struct {
 	bossMain       bool // 老板键触发前主窗口是否打开
 	floatW, floatH float32
 	floatSave      *time.Timer
+	dragCursor     mygo.Point // 悬浮窗按住拖动:按下时的鼠标屏幕位置
+	dragWin        mygo.Point // 悬浮窗按住拖动:按下时的窗口位置
 
 	// 跨线程可见的窗口登记表,供 post 选择承载界面更新的窗口。
 	winMu sync.Mutex
