@@ -110,16 +110,17 @@
   const defaults = () => ({
     theme: 'light', redUp: true, stealth: false, live: true, page: 'overview',
     prefs: {
-      refresh: 3, label: 'name', compact: false, rotate: true, pinned: ['sh000001', 'sh600519'], popoverMinimal: false,
+      refresh: 3, label: 'name', trayContent: 'symbol', traySymbol: 'sh000001', trayMetric: 'price_pct', trayArrow: true, trayTint: false,
+      pinned: ['sh000001', 'sh600519'], popoverMinimal: false,
       floatingVisible: true, floatingStyle: 'list', floatingSymbols: ['sh000001', 'sz399001', 'sz399006', 'sh000300', 'sh588170'], floatingGroup: null,
-      opacity: 85, fade: true, clickThrough: false, autoUpdate: true, launchAtLogin: true, trayMode: 'color',
+      opacity: 85, fade: true, clickThrough: false, autoUpdate: true, launchAtLogin: true,
     },
     groups: TD.defaultGroups(),
     sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,
     pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false }, addGroupId: 'g1', addQuery: '',
     update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
   });
-  const KEY = 'td-proto-v1';
+  const KEY = 'td-proto-v2';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { /* 忽略 */ }
   TD.state = Object.assign(defaults(), saved.persist || {});
@@ -147,12 +148,46 @@
   const parse = (v) => (v === 'true' ? true : v === 'false' ? false : v === 'null' ? null : v !== '' && !isNaN(v) ? Number(v) : v);
   TD.parse = parse;
 
+  /* ---------- 品牌图形:应用图标 + 菜单栏图标(Go 侧 scripts/genicon 与 internal/app/trayicon.go 使用同一组坐标) ---------- */
+  let uid = 0;
+  // 应用图标(1024 画布,深靛蓝圆角板 + 白色上行折线 + 红色端点 + 虚线「昨收基线」)。
+  TD.logo = (size, o = {}) => {
+    const u = 'lg' + (++uid); const shadow = o.shadow !== false;
+    return `<svg class="logo-svg" width="${size}" height="${size}" viewBox="0 0 1024 1024" role="img" aria-label="TrendDash 应用图标"><defs>
+      <linearGradient id="${u}p" x1="100" y1="100" x2="924" y2="924" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2A3C72"/><stop offset="1" stop-color="#0A1128"/></linearGradient>
+      <linearGradient id="${u}s" x1="0" y1="100" x2="0" y2="430" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="${u}l" x1="236" y1="0" x2="772" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff"/></linearGradient>
+      <clipPath id="${u}c"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+      <mask id="${u}m"><rect width="1024" height="1024" fill="#fff"/><circle cx="772" cy="292" r="76" fill="#000"/></mask>
+      <filter id="${u}f" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#000" flood-opacity=".35"/></filter></defs>
+      <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#${u}p)" ${shadow ? `filter="url(#${u}f)"` : ''}/>
+      <rect x="100" y="100" width="824" height="330" fill="url(#${u}s)" clip-path="url(#${u}c)"/>
+      <g stroke="#fff" stroke-opacity=".3" stroke-width="22" stroke-linecap="round"><path d="M273 735H303M361 735H391M449 735H479M537 735H567M625 735H655M713 735H743"/></g>
+      <polyline mask="url(#${u}m)" points="236,626 390,486 498,566 646,382 772,292" fill="none" stroke="url(#${u}l)" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="772" cy="292" r="64" fill="#FF5468"/></svg>`;
+  };
+  // 菜单栏图标(18pt 网格,模板图标:只用 alpha,颜色由系统/CSS currentColor 决定)。
+  TD.glyph = (size, o = {}) => {
+    const u = 'gl' + (++uid); const c = o.color || 'currentColor';
+    return `<svg class="glyph-svg" width="${size}" height="${size}" viewBox="0 0 18 18" role="img" aria-label="TrendDash 菜单栏图标"><defs><mask id="${u}m"><rect width="18" height="18" fill="#fff"/><circle cx="14.8" cy="4" r="3" fill="#000"/></mask></defs>
+      <polyline mask="url(#${u}m)" points="2.6,11.4 6.2,8 8.8,10 12.2,5.8 14.8,4" fill="none" stroke="${c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="14.8" cy="4" r="2" fill="${c}"/><path d="M3.2 15H4.4M7 15H8.2M10.8 15H12M14.6 15H15.8" stroke="${c}" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>`;
+  };
+
   /* ---------- 自选操作 ---------- */
   TD.allItems = () => TD.state.groups.flatMap((g) => g.items);
   TD.groupOf = (id) => TD.state.groups.find((g) => g.items.includes(id));
-  TD.removeItem = (id) => { TD.state.groups.forEach((g) => (g.items = g.items.filter((x) => x !== id))); const p = TD.state.prefs; p.pinned = p.pinned.filter((x) => x !== id); p.floatingSymbols = p.floatingSymbols.filter((x) => x !== id); if (TD.state.sel === id) TD.state.sel = TD.allItems()[0] || null; TD.save(); };
+  TD.removeItem = (id) => { TD.state.groups.forEach((g) => (g.items = g.items.filter((x) => x !== id))); const p = TD.state.prefs; p.pinned = p.pinned.filter((x) => x !== id); if (!p.pinned.includes(p.traySymbol)) p.traySymbol = p.pinned[0] || ''; p.floatingSymbols = p.floatingSymbols.filter((x) => x !== id); if (TD.state.sel === id) TD.state.sel = TD.allItems()[0] || null; TD.save(); };
   TD.match = (kw, s) => { kw = kw.trim().toLowerCase(); if (!kw) return true; return s.name.toLowerCase().includes(kw) || s.code.toLowerCase().includes(kw) || s.py.toLowerCase().includes(kw); };
-  TD.togglePin = (id) => { const p = TD.state.prefs; if (p.pinned.includes(id)) p.pinned = p.pinned.filter((x) => x !== id); else { p.pinned.push(id); while (p.pinned.length > 2) p.pinned.shift(); } TD.save(); };
+  TD.MAX_PIN = 5;
+  // 固定 = 加入菜单栏候选列表(轮播池);指定显示的标的必须在列表里,不在则回落到第一只。
+  TD.togglePin = (id) => {
+    const p = TD.state.prefs;
+    if (p.pinned.includes(id)) p.pinned = p.pinned.filter((x) => x !== id);
+    else { p.pinned.push(id); while (p.pinned.length > TD.MAX_PIN) p.pinned.shift(); if (!p.pinned.includes(p.traySymbol)) p.traySymbol = id; }
+    if (!p.pinned.includes(p.traySymbol)) p.traySymbol = p.pinned[0] || '';
+    TD.save();
+  };
   TD.toggleFloat = (id) => { const p = TD.state.prefs; if (p.floatingSymbols.includes(id)) p.floatingSymbols = p.floatingSymbols.filter((x) => x !== id); else p.floatingSymbols.push(id); TD.save(); };
   // 悬浮窗实际展示的标的:分类 null=默认(手动勾选,否则跟随分组);'all'=全部;其余=分组 id
   TD.floatSymbols = () => {

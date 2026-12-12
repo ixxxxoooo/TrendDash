@@ -102,6 +102,33 @@
     },
   });
 
+  /* ================= 品牌与图标(应用图标 / 菜单栏图标) ================= */
+  TD.reg({
+    id: 'ds-brand', group: '设计规范', title: '品牌与应用图标 Logo', h1: '品牌:应用图标与菜单栏图标',
+    lead: '图形概念:「上行趋势线(Trend)+ 虚线基线(Dash)」。虚线就是分时图里的「昨收基线」,红色端点是最新价;整体深靛蓝圆角板,符合 macOS 图标网格。菜单栏图标取同一图形,做成 18pt 单色模板图标。Go 代码里的图标生成器使用与此处完全相同的坐标。',
+    render() {
+      const sizes = [[1024, '1024', '1x', 'icon_512x512@2x'], [512, '512', '', 'icon_512x512 / icon_256x256@2x'], [256, '256', '', 'icon_256x256 / icon_128x128@2x'], [128, '128', '', 'icon_128x128 / icon_64x64@2x'], [64, '64', '', 'icon_32x32@2x'], [32, '32', '', 'icon_32x32 / icon_16x16@2x'], [16, '16', '', 'icon_16x16']];
+      const grid = (n, c) => Array.from({ length: n + 1 }, (_, i) => `<path d="M${i * 18 / n} 0V18M0 ${i * 18 / n}H18" stroke="${c}" stroke-width=".04"/>`).join('');
+      const glyphBig = (bg, fg, extra = '') => `<div style="width:216px;height:216px;border-radius:10px;background:${bg};display:grid;place-items:center;position:relative"><svg width="216" height="216" viewBox="0 0 18 18" style="position:absolute;inset:0">${grid(18, 'rgba(120,120,140,.35)')}<rect x="1" y="1" width="16" height="16" fill="none" stroke="rgba(255,69,58,.6)" stroke-width=".06" stroke-dasharray=".3 .2"/></svg><div style="color:${fg};position:relative">${TD.glyph(216)}</div>${extra}</div>`;
+      const bar = (dark, inner, label) => `<div style="display:inline-grid;gap:6px;justify-items:center"><div class="mbar-prev ${dark ? 'dark-bar' : ''}" style="height:30px;padding:0 10px">${inner}</div><span class="muted" style="font-size:11px">${label}</span></div>`;
+      const g = (c) => `<span style="display:inline-flex;color:${c || 'inherit'}">${TD.glyph(18)}</span>`;
+      return sec('1. 应用图标', '', `<div class="grid" style="grid-template-columns:auto 1fr;gap:24px;align-items:start">
+        <div class="card" style="padding:24px;display:grid;place-items:center;background:var(--chip)"><div id="logoHero">${TD.logo(280)}</div></div>
+        <div>${tbl(['要素', '规格'], [['画布', '1024 × 1024 px,透明背景;图形板 824 × 824(四周留白 100),圆角 185(22.5%)'], ['底板', '线性渐变 135°:#2A3C72 → #0A1128;顶部 330px 叠加白色 14% → 0% 高光'], ['趋势线', '白色,线宽 56,圆角端点/折点;节点 (236,626)(390,486)(498,566)(646,382)(772,292);起点 55% 不透明 → 终点 100%'], ['端点', '圆 r=64,#FF5468(A 股红,象征最新价);周围留 12px 隔离环(趋势线在此处断开)'], ['虚线基线', '6 段胶囊,线宽 22,白色 30%,y=735;对应分时图的「昨收基线」'], ['阴影', '向下 14px,高斯 σ=14,黑色 35%(烘焙进图标)'], ['为什么是红点', '红色同时是品牌色与「红涨」语义;图标不随用户的红绿偏好变化,保持识别稳定']])}</div></div>`) +
+        sec('2. 尺寸阶梯与 .icns 对照', '同一份 1024 母版,由构建工具缩放生成各档尺寸;小尺寸(≤32)依然能辨认折线与红点。', `<div class="card" style="display:flex;gap:26px;align-items:flex-end;flex-wrap:wrap;background:var(--chip)">${[128, 64, 32, 16].map((s) => `<div style="display:grid;gap:6px;justify-items:center">${TD.logo(s)}<span class="muted num" style="font-size:11px">${s} px</span></div>`).join('')}<div style="margin-left:auto;display:flex;gap:12px;padding:14px;border-radius:14px;background:#1b1b1f;align-items:flex-end">${[64, 48, 32].map((s) => TD.logo(s)).join('')}<span style="color:#8e8e93;font-size:11px">深色背景</span></div></div>` + tbl(['母版/像素', '用途(.icns 条目)'], sizes.map((s) => [`<b class="num">${s[1]} px</b>`, s[3]]))) +
+        sec('3. 菜单栏图标(模板图标)', '18pt 网格(@1x 18px / @2x 36px),<b>只用黑色 + alpha</b>,系统按菜单栏明暗自动变色,点击高亮时自动反白。不烘焙颜色。左图为 18pt 网格放大 12 倍,红色虚线为 1pt 安全边距。', `<div class="grid g2"><div class="card" style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">${glyphBig('#fff', '#000')}${glyphBig('#2b2b2e', '#fff')}</div>
+          <div>${tbl(['要素', '规格(18pt 网格坐标)'], [['折线', '线宽 1.7,圆角;(2.6,11.4)(6.2,8.0)(8.8,10.0)(12.2,5.8)(14.8,4.0)'], ['端点', '实心圆 r=2.0,圆心 (14.8,4.0);周围 r=3.0 隔离环(折线在此断开)'], ['虚线基线', '4 段胶囊,线宽 1.2,y=15;x 区间 [3.2,4.4] [7.0,8.2] [10.8,12.0] [14.6,15.8](圆角端点向外各 0.6)'], ['像素', '@2x 为 36×36 PNG,超采样 4 倍抗锯齿;MyGO 会把图高统一缩放到 18pt'], ['模板标志', 'SetIcon(png, template=true)']])}</div></div>`) +
+        sec('4. 菜单栏中的状态', '', `<div class="card" style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-end">
+          ${bar(false, g(), '浅色菜单栏')}${bar(true, g(), '深色菜单栏')}
+          ${bar(false, `<span style="display:inline-flex;align-items:center;padding:2px 6px;border-radius:5px;background:var(--accent);color:#fff">${TD.glyph(18)}</span>`, '点击高亮(系统自动反白)')}
+          ${bar(false, `<span style="opacity:.4;display:inline-flex">${TD.glyph(18)}</span>`, '禁用 / 休市')}
+          ${bar(false, g('var(--up)'), '着色:上涨')}${bar(false, g('var(--down)'), '着色:下跌')}${bar(false, g('var(--t2)'), '着色:平盘 / 无数据')}
+          ${bar(true, g('#ff6a6a'), '深色栏着色(提亮一档)')}</div>
+          <div class="note"><b>规则:</b>仅「仅图标」模式显示这枚图标;选「指定标的 / 轮播」显示文字时<b>不显示任何图标</b>(见「菜单栏状态项」页)。着色为可选项,默认关闭以保持系统原生质感。</div>`) +
+        sec('5. 使用规范', '', tbl(['', 'Do', "Don't"], [['应用图标', '保持圆角板与留白 100;只用提供的母版缩放', '不要自行加边框 / 文字 / 二次圆角;不要拉伸'], ['菜单栏图标', '单色模板、18pt、留 ≥1pt 边距', '不要放大于 18pt;不要使用彩色模板;文字模式下不要再叠图标'], ['颜色', '图标红点固定 #FF5468', '不要跟随「红涨绿跌」反转;菜单栏着色版才随偏好变化'], ['文件', 'resources/icon.png(1024 母版);菜单栏图标运行时由代码绘制,无资源文件', '']]));
+    },
+  });
+
   /* ================= 图标 ================= */
   TD.reg({
     id: 'ds-icons', group: '设计规范', title: '图标 Icons', h1: '图标规范',

@@ -14,21 +14,36 @@
   TD.sw = sw; TD.seg = seg;
   const tradeClock = () => TD.fmt.clock();
 
-  /* ---------- 菜单栏状态项 ---------- */
-  TD.stiInner = (mode) => {
-    const p = ST().prefs; const ids = p.pinned.filter((id) => SY(id)); mode = mode || p.trayMode;
-    if (!ids.length) return `<span class="faint">${I('chart', 14)}</span>`;
-    const show = p.rotate && ids.length > 1 ? [ids[ST().menuIdx % ids.length]] : ids;
-    return show.map((id) => {
-      const s = SY(id); const lab = p.compact ? '' : (p.label === 'name' ? s.name : s.code); const t = TD.cls(id, 'price');
-      const ch = t === 'up' ? '▲' : t === 'down' ? '▼' : '–';
-      // mono = 纯文本箭头(方案 B);icon = 彩色箭头图标 + 文本标题(方案 C);color = 彩色渲染图(方案 A)
-      const arrow = mode === 'mono' ? ch + ' ' : mode === 'icon' ? `<span class="ar-${t}" style="font-size:10px">${ch}</span> ` : '';
-      return `<span>${lab ? `<span class="nm">${lab}</span> ` : ''}${arrow}${TD.qtext(id, 'price')} ${TD.qtext(id, 'pct')}</span>`;
-    }).join('<span class="sep2">│</span>');
+  /* ---------- 菜单栏状态项 ----------
+     规则:文字模式只显示文字(不带图标);仅图标模式显示品牌图标(模板,可选按涨跌着色)。 */
+  TD.trayModel = () => {
+    const p = ST().prefs; const ids = p.pinned.filter((id) => SY(id));
+    const content = ids.length ? p.trayContent : 'icon';
+    const sym = ids.includes(p.traySymbol) ? p.traySymbol : ids[0];
+    let show = null;
+    if (content === 'symbol') show = sym;
+    else if (content === 'rotate') show = ids[ST().menuIdx % ids.length];
+    return { content, ids, sym, show };
   };
-  TD.statusItem = (o = {}) => `<div class="sti ${['mono', 'icon'].includes(o.mode || ST().prefs.trayMode) ? 'mono-mode' : ''} ${o.on ? 'on' : ''}" data-sti="${o.mode || ''}" data-act="${o.act || 'toggle'}" ${o.act ? '' : 'data-k="popOpen"'} data-ctx="sti:x">${TD.stiInner(o.mode)}</div>`;
-  TD.refreshSti = () => TD.$$('[data-sti]').forEach((el) => { el.innerHTML = TD.stiInner(el.dataset.sti || undefined); const m = el.dataset.sti || ST().prefs.trayMode; el.classList.toggle('mono-mode', m === 'mono' || m === 'icon'); });
+  TD.stiText = (id) => {
+    const p = ST().prefs; const s = SY(id); const t = TD.cls(id, 'price');
+    const lab = p.label === 'none' ? '' : (p.label === 'name' ? s.name : s.code);
+    const arrow = p.trayArrow ? (t === 'up' ? '▲' : t === 'down' ? '▼' : '–') : '';
+    const q = (k) => TD.qtext(id, k);
+    const metric = { price_pct: `${q('price')} ${q('pct')}`, price: q('price'), pct: q('pct'), chg_pct: `${q('chg')} ${q('pct')}` }[p.trayMetric] || q('price');
+    return `<span>${lab ? `<span class="nm">${lab}</span> ` : ''}${arrow ? `<span class="arw">${arrow}</span> ` : ''}${metric}</span>`;
+  };
+  TD.stiInner = () => {
+    const m = TD.trayModel(); const p = ST().prefs;
+    if (m.content === 'icon') {
+      const cls = p.trayTint && m.sym ? ' ar-' + TD.cls(m.sym, 'price') : '';
+      return `<span class="gly${cls}">${TD.glyph(18)}</span>`;
+    }
+    return TD.stiText(m.show);
+  };
+  TD.statusItem = (o = {}) => `<div class="sti mono-mode ${o.on ? 'on' : ''}" data-sti="1" data-act="${o.act || 'toggle'}" ${o.act ? '' : 'data-k="popOpen"'} data-ctx="sti:x" title="${TD.trayTip()}">${TD.stiInner()}</div>`;
+  TD.trayTip = () => ST().prefs.pinned.filter((id) => SY(id)).map((id) => `${SY(id).name}  ${TD.val(id, 'price')}  ${TD.val(id, 'pct')}`).join('&#10;') || 'TrendDash';
+  TD.refreshSti = () => TD.$$('[data-sti]').forEach((el) => { el.innerHTML = TD.stiInner(); el.title = TD.trayTip().replace(/&#10;/g, '\n'); });
 
   /* ---------- 搜索结果(Popover 与"添加自选"共用) ---------- */
   TD.searchHtml = (query, gid) => {
@@ -139,6 +154,21 @@
       default: return head + frm('尚未检查', '', '<button class="btn" data-act="checkUpdate">检查更新</button>');
     }
   };
+  // 偏好设置 → 菜单栏:显示内容决定后续行是否出现(文字模式不显示图标)。
+  const menubarRows = (p) => {
+    const ids = p.pinned.filter((id) => SY(id)); const m = TD.trayModel();
+    const symPick = m.content === 'symbol' || (m.content === 'icon' && p.trayTint);
+    const contentHint = !ids.length ? '还没有菜单栏标的:在标的上点图钉即可加入,此时仅显示图标。' : m.content === 'icon' ? '只显示 TrendDash 图标,不占用菜单栏宽度。' : m.content === 'rotate' ? (ids.length > 1 ? '每 5 秒切换下一只菜单栏标的。' : '至少固定 2 只才会轮播,当前只显示这一只。') : '固定显示你指定的那一只。';
+    return frm('预览', '与菜单栏实时一致', `<div class="mbar-prev">${TD.statusItem({ act: 'noop' })}</div>`) +
+      frm('显示内容', contentHint + '显示文字时不再附带图标。', seg('prefs.trayContent', [['symbol', '指定标的'], ['rotate', '轮播'], ['icon', '仅图标']])) +
+      (symPick && ids.length ? frm(m.content === 'icon' ? '着色依据' : '显示哪一只', '只能从下面的「菜单栏标的」里选', seg('prefs.traySymbol', ids.map((id) => [id, SY(id).name]))) : '') +
+      (m.content !== 'icon' ? frm('显示信息', '', seg('prefs.trayMetric', [['price_pct', '价格 + 涨跌幅'], ['price', '价格'], ['pct', '涨跌幅'], ['chg_pct', '涨跌额 + 涨跌幅']])) +
+        frm('名称标识', '', seg('prefs.label', [['name', '名称'], ['code', '代码'], ['none', '不显示']])) +
+        frm('涨跌箭头 ▲▼', '菜单栏文字无法着色,用箭头表达涨跌方向(色盲友好)', sw('prefs.trayArrow'))
+        : frm('图标随涨跌着色', '开:图标按所选标的涨跌显示红 / 绿;关:跟随系统菜单栏的黑 / 白', sw('prefs.trayTint'))) +
+      frm('菜单栏标的(最多 5 只)', '轮播与「指定标的」都从这里选;在任意标的上点图钉即可加入', pinned(p.pinned, 'togglePin')) +
+      frm('Popover 极简模式(仅名称与涨跌幅)', '', sw('prefs.popoverMinimal'));
+  };
   TD.settingsHtml = () => {
     const p = ST().prefs; const bm = ST().backupMsg;
     const jumps = [['sec-refresh', '刷新'], ['sec-look', '外观'], ['sec-menubar', '菜单栏'], ['sec-float', '悬浮窗'], ['sec-general', '通用'], ['sec-src', '数据源'], ['sec-backup', '备份'], ['sec-update', '更新'], ['sec-about', '关于']];
@@ -146,7 +176,7 @@
     return `<div class="settings"><div class="jump">${jumps.map(([i, t]) => `<button class="chip" data-act="jump" data-arg="${i}">${t}</button>`).join('')}</div>` +
       fsec('sec-refresh', '刷新', frm('交易时段刷新间隔', '交易时间(9:15–11:30、13:00–15:05)按此间隔刷新;午休每 1 分钟;盘后与夜间不后台轮询,仅在打开界面时请求一次。系统睡眠、锁屏、屏保时自动暂停。', seg('prefs.refresh', [[3, '3 秒'], [5, '5 秒'], [10, '10 秒']])) + frm('当前状态', '', `<span class="muted num">每 ${p.refresh} 秒 · 更新于 <span data-clock>${tradeClock()}</span></span>`)) +
       fsec('sec-look', '外观', frm('红涨绿跌(A 股习惯)', p.redUp ? '上涨显示红色,下跌显示绿色' : '已反转:上涨显示绿色,下跌显示红色', sw('redUp')) + frm('摸鱼模式(⌥⌘M 一键切换)', '涨跌色降为低饱和灰调、关闭价格变动闪色,整体不再醒目;红涨绿跌的方向习惯保持不变。', sw('stealth')) + frm('外观主题', '跟随系统外观,也可手动指定', seg('theme', [['light', '浅色'], ['dark', '深色']]))) +
-      fsec('sec-menubar', '菜单栏', frm('标识显示', '', seg('prefs.label', [['name', '股票名称'], ['code', '股票代码']])) + frm('紧凑模式(只显示价格与涨跌幅)', '', sw('prefs.compact')) + frm('多只固定时轮播(每 5 秒切换)', '', sw('prefs.rotate')) + frm(`固定在菜单栏(最多 2 只)`, '', pinned(p.pinned, 'togglePin')) + frm('Popover 极简模式(仅名称与涨跌幅)', '', sw('prefs.popoverMinimal'))) +
+      fsec('sec-menubar', '菜单栏', menubarRows(p)) +
       fsec('sec-float', '悬浮迷你窗', frm('显示悬浮窗', '', sw('prefs.floatingVisible')) + frm('形态', '', seg('prefs.floatingStyle', [['capsule', '胶囊'], ['list', '迷你列表'], ['card', '卡片']])) +
         frm('背景不透明度', '', `<input type="range" class="slider" min="30" max="100" value="${p.opacity}" style="width:200px" data-bind="prefs.opacity" data-live="1" data-unit="%"><span class="num muted" style="width:40px" data-val="prefs.opacity">${p.opacity}%</span>`) +
         frm('鼠标移出后淡化', '', sw('prefs.fade')) + frm('穿透锁定(点击穿过悬浮窗,⌥⌘L 解除)', '', sw('prefs.clickThrough')) + frm('悬浮窗监控的标的', '为空则取当前分组前 6 只', pinned(p.floatingSymbols, 'toggleFloat'))) +
@@ -204,7 +234,7 @@
       { t: '移动到分组', sub: st.groups.filter((x) => !g || x.id !== g.id).map((x) => ({ t: x.name, act: 'moveGroup', arg: id + '|' + x.id })) }, { sep: 1 }, { t: '删除自选', act: 'delItem', arg: id, danger: 1 }];
   };
   TD.ctxMenus.group = (gid) => [{ t: '重命名…', act: 'askRename', arg: gid }, { t: '设为当前添加分组', act: 'setAddGroup', arg: gid }, { sep: 1 }, { t: '删除分组', act: 'askDelGroup', arg: gid, danger: 1, off: ST().groups.length <= 1 }];
-  TD.ctxMenus.sti = () => [{ t: '打开主面板', act: 'gotoPage', arg: 'main' }, { t: '悬浮迷你窗', sc: '⌥⌘F', act: 'toggle', k: 'prefs.floatingVisible', ck: ST().prefs.floatingVisible }, { t: '偏好设置…', sc: '⌘,', act: 'gotoSettings' }, { t: '检查更新…', act: 'checkUpdate' }, { sep: 1 }, { t: '退出 TrendDash', sc: '⌘Q', act: 'toast', arg: '退出(原型演示)' }];
+  TD.ctxMenus.sti = () => { const p = ST().prefs; const ids = p.pinned.filter((id) => SY(id)); const m = TD.trayModel(); return [{ t: '打开主面板', act: 'gotoPage', arg: 'main' }, { t: '菜单栏显示', sub: [{ t: '仅图标', act: 'set', k: 'prefs.trayContent', v: 'icon', ck: m.content === 'icon' }, { t: '轮播', act: 'set', k: 'prefs.trayContent', v: 'rotate', ck: m.content === 'rotate', off: ids.length < 2 }, { sep: 1 }, ...ids.map((id) => ({ t: SY(id).name, act: 'pickTray', arg: id, ck: m.content === 'symbol' && m.sym === id }))] }, { t: '悬浮迷你窗', sc: '⌥⌘F', act: 'toggle', k: 'prefs.floatingVisible', ck: ST().prefs.floatingVisible }, { t: '偏好设置…', sc: '⌘,', act: 'gotoSettings' }, { t: '检查更新…', act: 'checkUpdate' }, { sep: 1 }, { t: '退出 TrendDash', sc: '⌘Q', act: 'toast', arg: '退出(原型演示)' }]; };
   TD.ctxMenus.float = () => { const p = ST().prefs; return [{ t: '形态', sub: [['capsule', '胶囊'], ['list', '迷你列表'], ['card', '卡片']].map(([v, t]) => ({ t, act: 'set', k: 'prefs.floatingStyle', v, ck: p.floatingStyle === v })) }, { t: '穿透锁定', sc: '⌥⌘L', act: 'toggle', k: 'prefs.clickThrough', ck: p.clickThrough }, { t: '移出后淡化', act: 'toggle', k: 'prefs.fade', ck: p.fade }, { sep: 1 }, { t: '打开主面板', act: 'gotoPage', arg: 'main' }, { t: '偏好设置…', act: 'gotoSettings' }, { t: '关闭悬浮窗', act: 'floatClose' }]; };
 
   /* ---------- 动作 ---------- */
@@ -215,7 +245,8 @@
   A.gotoPage = (el) => { ST().settings = false; TD.go(el.dataset.arg); };
   A.viewInMain = (el) => { ST().sel = el.dataset.arg; ST().settings = false; TD.go(ST().page === 'scene' ? 'scene' : 'main'); };
   A.openDetail = (el) => { ST().sel = el.dataset.arg; ST().settings = false; if (ST().page !== 'scene') TD.go('main'); else { TD.toast('双击悬浮窗行 → 打开主面板并定位到该品种'); R(); } };
-  A.togglePin = (el) => { const id = el.dataset.arg; TD.togglePin(id); TD.toast(ST().prefs.pinned.includes(id) ? `已固定「${SY(id).name}」到菜单栏(最多 2 只)` : `已取消固定「${SY(id).name}」`); R(); };
+  A.pickTray = (el) => { const p = ST().prefs; p.trayContent = 'symbol'; p.traySymbol = el.dataset.arg; TD.save(); TD.toast(`菜单栏显示「${SY(el.dataset.arg).name}」`); R(); };
+  A.togglePin = (el) => { const id = el.dataset.arg; TD.togglePin(id); TD.toast(ST().prefs.pinned.includes(id) ? `已固定「${SY(id).name}」到菜单栏(最多 5 只)` : `已取消固定「${SY(id).name}」`); R(); };
   A.toggleFloat = (el) => { const id = el.dataset.arg; TD.toggleFloat(id); TD.toast(ST().prefs.floatingSymbols.includes(id) ? `已加入悬浮窗` : `已移出悬浮窗`); R(); };
   A.moveTop = (el) => { const g = TD.groupOf(el.dataset.arg); g.items = [el.dataset.arg, ...g.items.filter((x) => x !== el.dataset.arg)]; TD.save(); R(); };
   A.moveEnd = (el) => { const g = TD.groupOf(el.dataset.arg); g.items = [...g.items.filter((x) => x !== el.dataset.arg), el.dataset.arg]; TD.save(); R(); };

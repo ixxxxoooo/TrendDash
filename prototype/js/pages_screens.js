@@ -29,36 +29,30 @@
   });
 
   /* ================= 菜单栏 ================= */
+  // 用覆盖后的偏好渲染一个状态项(静态预览用),不改动真实状态。
+  const stiWith = (over, dark) => {
+    const st = ST(); const keep = st.prefs; const idx = st.menuIdx;
+    st.prefs = Object.assign({}, keep, over); if (over.menuIdx != null) st.menuIdx = over.menuIdx;
+    try { return `<div class="mbar-prev ${dark ? 'dark-bar' : ''}"><div class="sti mono-mode" style="cursor:default">${TD.stiInner()}</div></div>`; } finally { st.prefs = keep; st.menuIdx = idx; }
+  };
   TD.reg({
     id: 'menubar', group: G, title: '菜单栏状态项', h1: '菜单栏状态项',
-    lead: '常驻入口。支持固定最多 2 只、名称/代码、紧凑、轮播。⚠ MyGO 的托盘标题是纯文本(无法给局部文字着色),因此"红绿着色标题"需要选一个落地方案,请在下方预览并拍板。',
+    lead: '常驻入口。核心规则:「文字」与「图标」互斥——显示文字时不带图标;只想要入口时用「仅图标」。可指定显示哪一只标的、显示哪些信息,所有选项在「偏好设置 → 菜单栏」里配置并实时预览。',
     render() {
-      const variant = (o) => {
-        const ids = o.ids; const mode = o.mode || 'color'; const one = o.rotate ? [ids[0]] : ids;
-        const html = one.map((id) => { const s = TD.symbols[id]; const t = TD.cls(id, 'price'); const ch = t === 'up' ? '▲' : t === 'down' ? '▼' : '–'; const arrow = mode === 'mono' ? ch + ' ' : mode === 'icon' ? `<span class="ar-${t}" style="font-size:10px">${ch}</span> ` : '';
-          return `<span>${o.compact ? '' : `<span class="nm">${o.code ? s.code : s.name}</span> `}${arrow}${TD.qtext(id, 'price')} ${TD.qtext(id, 'pct')}</span>`; }).join('<span class="sep2">│</span>');
-        return `<div class="stage" style="padding:0;height:34px;border-radius:8px"><div class="mbar" style="position:relative;height:34px;justify-content:flex-end"><div class="sti ${mode !== 'color' ? 'mono-mode' : ''}">${html}</div><span class="ic">${I('wifi', 15)}</span><span>2:21</span></div></div>`;
-      };
-      const rows = [
-        ['默认:名称 + 价格 + 涨跌幅', '名称 · 价格 · 涨跌幅,涨跌着色', variant({ ids: ['sh000001'] })],
-        ['显示代码', '股票代码替代名称', variant({ ids: ['sh000001'], code: true })],
-        ['紧凑模式', '只显示价格与涨跌幅', variant({ ids: ['sh000001'], compact: true })],
-        ['固定 2 只(并列)', '用 │ 分隔,最多 2 只', variant({ ids: ['sh000001', 'sh600519'] })],
-        ['固定 2 只(轮播)', '每 5 秒切换一只,避免占用过宽', variant({ ids: ['sh000001', 'sh600519'], rotate: true })],
-        ['摸鱼模式', '涨跌色降为灰调,价格不闪', `<div style="--red:#9e7a7a;--green:#758f80;--up:#9e7a7a;--down:#758f80">${variant({ ids: ['sh000001'] })}</div>`],
-      ];
-      const opt = (id, title, desc, pros, cons, mode) => `<div class="card" style="${ST().prefs.trayMode === id ? 'border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)' : ''}"><div class="row"><b>${title}</b><span class="spacer"></span>${id === 'icon' ? '<span class="tag new">推荐默认</span>' : ''}</div>
-        <div style="margin:10px 0">${variant({ ids: ['sh000001', 'sh600519'], mode, rotate: true })}</div><p class="muted" style="font-size:12px;margin:0 0 6px">${desc}</p><div style="font-size:12px"><span class="up">＋</span> ${pros}<br><span class="down">－</span> ${cons}</div>
-        <button class="btn ${ST().prefs.trayMode === id ? 'primary' : ''}" style="margin-top:10px" data-act="set" data-k="prefs.trayMode" data-v="${id}">${ST().prefs.trayMode === id ? '✓ 已选用(桌面全景同步)' : '选用并在桌面全景预览'}</button></div>`;
-      return sec('1. 形态矩阵', '对应偏好设置 → 菜单栏 的 5 个选项。', tbl(['形态', '说明', '预览'], rows.map((r) => [`<b>${r[0]}</b>`, r[1], `<div style="min-width:330px">${r[2]}</div>`]))) +
-        sec('2. ⚠ 着色方案(需要你决策)', 'macOS 状态栏文字由系统绘制;MyGO 的 <code class="k">tray.SetTitle()</code> 只接受纯文本,系统自动按浅/深色菜单栏着色。原版的"涨红跌绿"在原生 MyGO 下有三种可行解:',
-          `<div class="grid g3">
-          ${opt('color', 'A · 整条彩色渲染图', 'Go 侧把「名称 价格 涨跌幅」用 x/image 画成彩色 PNG,作为托盘图标(非 template)。外观与原版最接近。', '与现版视觉完全一致', '需自管字体渲染、@2x、深浅色背景对比;VoiceOver 读不到文字(用 ToolTip 补);每次刷新重绘 PNG', 'color')}
-          ${opt('icon', 'C · 彩色箭头图标 + 文本标题', '托盘图标 = 红/绿小箭头(随涨跌换图,2 张预渲染 PNG),标题 = 纯文本「名称 价格 涨跌幅」(等宽字体)。', '实现简单稳定、文字可被系统读取、颜色提示仍在', '数字本身不着色;箭头颜色是唯一涨跌色信号', 'icon')}
-          ${opt('mono', 'B · 纯文本 + ▲▼', '只用 <code class="k">SetTitle</code>,用 ▲▼ 字符表达方向,颜色由系统决定(黑/白)。', '最简单、零渲染、完全原生', '无涨跌配色,识别度最低(摸鱼模式下反而合适)', 'mono')}</div>
-          <div class="note"><b>我的建议:</b>默认 <b>C</b>,同时在设置里提供「彩色渲染」(A)作为实验选项,待开发阶段再评估是否值得。你选定后我据此实现,原型里已可切换。</div>`) +
-        sec('3. 交互', '', tbl(['操作', '反馈'], [['左键点击', '切换 Popover(再次点击 / Esc / 点外部关闭)'], ['右键点击', '菜单:打开主面板 · 悬浮迷你窗 ⌥⌘F · 偏好设置 ⌘, · 检查更新… · 退出'], ['悬停', 'Tooltip:完整名称、最新价、涨跌额/幅、数据源、更新时间'], ['价格变化', '文字不闪烁(状态栏空间小),仅更新数字;保持等宽数字避免宽度抖动'], ['休市 / 无固定', '休市文字灰化;未固定任何标的时显示图表图标'], ['多只轮播', '每 5 秒淡入切换(MyGO:定时器 + signal 更新 SetTitle)']])) +
-        `<div class="stage-cap" style="margin-top:12px">${TD.statusItem({ act: 'noop' })}<span class="hint" style="margin-left:10px">上面的状态项为"当前设置"实时预览(受「偏好设置 → 菜单栏」控制)</span></div>`;
+      const P = ST().prefs; const two = ['sh000001', 'sh600519'];
+      const card = (title, desc, html) => `<div class="card"><b>${title}</b><div style="margin:10px 0">${html}</div><p class="muted" style="font-size:12px;margin:0">${desc}</p></div>`;
+      return sec('1. 显示内容(三选一)', '对应设置 → 菜单栏 → 显示内容。', `<div class="grid g3">
+        ${card('指定标的(默认)', '固定显示你指定的那一只;文字模式没有图标。', stiWith({ trayContent: 'symbol', traySymbol: 'sh000001' }))}
+        ${card('轮播', '每 5 秒切换下一只菜单栏标的,占用宽度恒定。至少固定 2 只才生效。', stiWith({ trayContent: 'rotate', menuIdx: 1, pinned: two }))}
+        ${card('仅图标', '只显示 TrendDash 图标(模板图标,随菜单栏明暗自动变色)。需要时点开 Popover 查看。', stiWith({ trayContent: 'icon' }))}</div>`) +
+        sec('2. 「显示信息」与「名称标识」', '文字模式下可自由组合,下表为 4 × 3 的典型结果。', tbl(['显示信息 \\ 名称标识', '名称', '代码', '不显示'], [['价格 + 涨跌幅', ...['name', 'code', 'none'].map((l) => stiWith({ trayContent: 'symbol', label: l, trayMetric: 'price_pct' }))], ['仅价格', ...['name', 'code', 'none'].map((l) => stiWith({ trayContent: 'symbol', label: l, trayMetric: 'price' }))], ['仅涨跌幅', ...['name', 'code', 'none'].map((l) => stiWith({ trayContent: 'symbol', label: l, trayMetric: 'pct' }))], ['涨跌额 + 涨跌幅', ...['name', 'code', 'none'].map((l) => stiWith({ trayContent: 'symbol', label: l, trayMetric: 'chg_pct' }))]].map((r) => r.map((c, i) => (i === 0 ? `<b>${c}</b>` : `<div style="min-width:200px">${c}</div>`))))) +
+        sec('3. 涨跌方向怎么表达', 'MyGO 的托盘标题是纯文本(系统绘制,无法给局部文字着色),所以不再用「彩色箭头图标 + 文字」的混合方案(图标与文字并排违反「文字模式不带图标」)。改为:', `<div class="grid g2">
+        <div class="card"><b>文字模式:▲ / ▼ 箭头(默认开)</b><div style="margin:10px 0">${stiWith({ trayContent: 'symbol', trayArrow: true })}<div style="height:6px"></div>${stiWith({ trayContent: 'symbol', trayArrow: true, traySymbol: 'sz399001' })}</div><p class="muted" style="font-size:12px;margin:0">用字符表达方向,不依赖颜色,色盲与摸鱼模式下同样清晰;可在设置里关闭。</p></div>
+        <div class="card"><b>图标模式:可选「随涨跌着色」</b><div style="margin:10px 0;display:flex;gap:10px">${['up', 'down', 'flat'].map((tr) => `<div class="mbar-prev"><div class="sti mono-mode" style="cursor:default"><span class="gly ar-${tr}">${TD.glyph(18)}</span></div></div>`).join('')}</div><p class="muted" style="font-size:12px;margin:0">关闭时是单色模板图标(推荐,最「原生」);开启后按所选标的涨跌显示红 / 绿 / 灰,是图标模式下唯一的行情信号。</p></div></div>`) +
+        sec('4. 浅色 / 深色菜单栏', '', `<div class="grid g2"><div class="card"><b>浅色菜单栏</b><div style="margin:10px 0;display:flex;gap:10px;flex-wrap:wrap">${stiWith({ trayContent: 'symbol' })}${stiWith({ trayContent: 'icon' })}</div></div><div class="card"><b>深色菜单栏</b><div style="margin:10px 0;display:flex;gap:10px;flex-wrap:wrap">${stiWith({ trayContent: 'symbol' }, true)}${stiWith({ trayContent: 'icon' }, true)}</div></div></div>`) +
+        sec('5. 交互', '', tbl(['操作', '反馈'], [['左键点击', '切换 Popover(再次点击 / Esc / 点外部关闭)'], ['右键点击', '菜单:打开主面板 · <b>菜单栏显示 ▸</b>(仅图标 / 轮播 / 各标的,✓ 标记当前)· 悬浮迷你窗 ⌥⌘F · 偏好设置 ⌘, · 检查更新… · 退出'], ['悬停', 'Tooltip:每只菜单栏标的一行「名称 价格 涨跌幅」'], ['价格变化', '只更新文字,不闪烁;数字等宽,避免宽度抖动'], ['无菜单栏标的', '自动回落为仅图标,绝不出现空白状态项'], ['数据暂缺', '文字模式显示「名称 -- --」,恢复后立即更新']])) +
+        `<div class="note"><b>设计建议(已采纳到本版):</b>① 去掉「固定 2 只并列」——菜单栏寸土寸金,带刘海的机型会把放不下的状态项直接藏掉,并列最容易被挤没;改为单只 + 轮播。② 「紧凑模式」并入「名称标识 → 不显示」,少一个开关。③ 菜单栏标的上限由 2 提到 5(服务轮播)。</div>
+        <div class="stage-cap" style="margin-top:12px">${TD.statusItem({ act: 'noop' })}<span class="hint" style="margin-left:10px">上面的状态项为「当前设置」实时预览(受「偏好设置 → 菜单栏」控制)</span></div>`;
     },
   });
 
@@ -118,7 +112,7 @@
         sec('设置项清单', '', tbl(['分区', '设置项', '默认', '影响范围'], [
           ['刷新', '交易时段刷新间隔 3/5/10 秒', '3', '调度器;午休固定 1 分钟,休市不轮询;睡眠/锁屏/屏保暂停;低电量/高热间隔翻倍'],
           ['外观', '红涨绿跌 / 摸鱼模式(⌥⌘M)/ 主题', '开 / 关 / 跟随系统', '全局语义色;摸鱼模式不进入备份'],
-          ['菜单栏', '标识(名称/代码)· 紧凑 · 轮播 · 固定(≤2)· Popover 极简', '名称 / 关 / 关 / 上证指数 / 关', '状态项与 Popover'],
+          ['菜单栏', '显示内容(指定标的/轮播/仅图标)· 显示哪一只 · 显示信息 · 名称标识 · 涨跌箭头 · 图标着色 · 菜单栏标的(≤5)· Popover 极简', '指定标的 / 上证指数 / 价格+涨跌幅 / 名称 / 开 / 关 / 上证指数 / 关', '状态项与 Popover'],
           ['悬浮窗', '显示 · 形态 · 不透明度 30–100% · 移出淡化 · 穿透锁定 · 监控标的', '关 / 列表 / 85% / 开 / 关 / 空', '悬浮窗;穿透锁定用 ⌥⌘L 解除'],
           ['通用', '开机自启 · 全局快捷键(只读说明)', '关', '登录项;快捷键<b>新增可录制</b>(优化项)'],
           ['数据源', '各源延迟 / 成功率 / 熔断状态(只读)', '—', '新增「模拟故障」仅用于原型演示'],

@@ -105,7 +105,7 @@
   })();
 
   /* ---------- 菜单栏多只固定:每 5 秒轮播 ---------- */
-  setInterval(() => { const s = ST(); if (s.prefs.rotate && s.prefs.pinned.length > 1) { s.menuIdx++; TD.refreshSti && TD.refreshSti(); } }, 5000);
+  setInterval(() => { const s = ST(); if (s.prefs.trayContent === 'rotate' && s.prefs.pinned.length > 1) { s.menuIdx++; TD.refreshSti && TD.refreshSti(); } }, 5000);
 
   /* ---------- 启动 ---------- */
   const start = location.hash.replace(/^#\//, '');
