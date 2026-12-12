@@ -79,33 +79,35 @@ func (m *Model) boardIdxCard(full string, mini bool, note string) {
 		s.Background(colWin), s.Align(s.Start), s.Gap(4), s.Cursor(s.CursorPointer),
 		fadeColors, s.Hover(s.Background(colHover)),
 	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			ui.Text(name).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.Grow(1))
-			if sym, ok := data.ParseSymbol(full); ok {
-				ui.Text(sym.DisplayCode()).Style(s.FontSize(10), s.TextColor(colT2), tnum)
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4), s.Align(s.Start)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				ui.Text(name).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.Grow(1))
+				if sym, ok := data.ParseSymbol(full); ok {
+					ui.Text(sym.DisplayCode()).Style(s.FontSize(10), s.TextColor(colT2), tnum)
+				}
+			})
+			ui.Text(m.quoteText(q, fPrice)).Style(s.FontSize(18), s.FontWeight(s.Bold), tnum, s.TextColor(m.quoteColor(q, fPrice)))
+			ui.Row().Style(s.Gap(6)).Children(func() {
+				ui.Text(m.quoteText(q, fChg)).Style(s.FontSize(11), tnum, s.TextColor(m.quoteColor(q, fChg)))
+				ui.Text(m.quoteText(q, fPct)).Style(s.FontSize(11), tnum, s.TextColor(m.quoteColor(q, fPct)))
+			})
+			if !mini {
+				ui.Box().Style(s.Width(s.Fill), s.Height(24)).Children(func() {
+					sp := m.Spark(full)
+					ui.Show(func() bool {
+						sv := sp.Get()
+						return sv.Series != nil && len(sv.Series.Bars) > 1
+					}, func() {
+						m.sparkline(full, 24, 1, true, true, s.Width(s.Fill))
+					}, func() {
+						m.boardSparkFallback(q)
+					})
+				})
+			}
+			if note != "" {
+				ui.Text(note).Style(s.FontSize(10), s.TextColor(colT2))
 			}
 		})
-		ui.Text(m.quoteText(q, fPrice)).Style(s.FontSize(18), s.FontWeight(s.Bold), tnum, s.TextColor(m.quoteColor(q, fPrice)))
-		ui.Row().Style(s.Gap(6)).Children(func() {
-			ui.Text(m.quoteText(q, fChg)).Style(s.FontSize(11), tnum, s.TextColor(m.quoteColor(q, fChg)))
-			ui.Text(m.quoteText(q, fPct)).Style(s.FontSize(11), tnum, s.TextColor(m.quoteColor(q, fPct)))
-		})
-		if !mini {
-			ui.Box().Style(s.Width(s.Fill), s.Height(24)).Children(func() {
-				sp := m.Spark(full)
-				ui.Show(func() bool {
-					sv := sp.Get()
-					return sv.Series != nil && len(sv.Series.Bars) > 1
-				}, func() {
-					m.sparkline(full, 24, 1, true, true, s.Width(s.Fill))
-				}, func() {
-					m.boardSparkFallback(q)
-				})
-			})
-		}
-		if note != "" {
-			ui.Text(note).Style(s.FontSize(10), s.TextColor(colT2))
-		}
 	})
 }
 

@@ -48,7 +48,6 @@ func TestDetailTagsInlineSameRow(t *testing.T) {
 	m, tt := newMainTester(t)
 	m.Sel.Set("sh600519")
 	settle(tt)
-	os.Setenv("TRENDDASH_SHOT_DIR", "/tmp/td/shots/detail")
 	saveShot(t, tt, "detail-tags")
 	codeR, ok := tt.Find("SH 600519")
 	if !ok {

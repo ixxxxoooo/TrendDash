@@ -101,6 +101,10 @@ func (c *sinaClient) fetchBreadth(ctx context.Context, now time.Time) (Breadth, 
 				if ctx.Err() != nil {
 					break
 				}
+				select { // 简单退避,避免对限流的接口连续猛敲
+				case <-ctx.Done():
+				case <-time.After(time.Duration(attempt+1) * 200 * time.Millisecond):
+				}
 			}
 			resCh <- pageRes{page: page, rows: rows, err: err}
 		}(p)
@@ -131,10 +135,8 @@ func (c *sinaClient) fetchBreadth(ctx context.Context, now time.Time) (Breadth, 
 	var merged []quoteLite
 	for p := 1; p <= pages; p++ {
 		if len(all[p]) == 0 {
-			if p == pages {
-				continue
-			}
-			return Breadth{}, fmt.Errorf("%w: 缺页 %d", ErrBreadthIncomplete, p)
+			// 失败页数已在上面按 breadthMaxFail 把关:未超限时容忍缺页(统计略少几十只),不让单页抖动拖垮整个模块。
+			continue
 		}
 		merged = append(merged, parseHQRows(all[p])...)
 	}

@@ -567,7 +567,8 @@ func (m *Model) chartArea(sym data.Symbol, mode *ui.Signal[string], content char
 	holder := ui.NewSignalFunc(chartContent(nil), func(a, b chartContent) bool { return false })
 	ui.Watch(func() chartContent { return content.Get() }, func(c, _ chartContent) { holder.Set(c) })
 	ui.Box().Style(s.Width(s.Fill), s.Height(330), s.Position(s.Relative)).Children(func() {
-		m.chartHost(holder, 330, func(idx int, ok bool) {
+		var host ui.Element
+		host = m.chartHost(holder, 330, func(idx int, ok bool) {
 			isK := mode.Peek() == modeKline5d
 			if !isK {
 				_, isK = modePeriod(mode.Peek())
@@ -583,10 +584,11 @@ func (m *Model) chartArea(sym data.Symbol, mode *ui.Signal[string], content char
 			tipShow.Set(ok && len(lines) > 0)
 			if ok && len(lines) > 0 {
 				tipLines.Set(tipLinesVM{Lines: lines})
-				// 预估宽高用于靠边翻转
-				tw, th := float32(220), float32(28*float32(len(lines)))
-				px, py := placeTipBox(x, y, tw, th, 800, 330)
-				tipAt.Set([2]float32{px, py})
+				// 预估宽高用于靠边翻转;Overlay 用窗口坐标,所以再加上图表元素在窗口里的原点。
+				tw, th := float32(230), 16*float32(len(lines))+14
+				hb := host.Bounds()
+				px, py := placeTipBox(x, y, tw, th, hb.W, hb.H)
+				tipAt.Set([2]float32{hb.X + px, hb.Y + py})
 			}
 		})
 		ui.Show(func() bool { return state.Get() != chartOK }, func() {

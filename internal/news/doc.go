@@ -15,7 +15,7 @@
 //     算法属前端公开逻辑,参数或盐变更会导致签名失败 → 保留 CLSFetcher 与 Poller enabled 开关,默认可开,
 //     失败时不影响其它源。
 //
-// 未采用: 金十 flash-api(502); 东财; 财联社 nodeapi/telegraphList(404)。
+// 未采用: 金十 flash-api(502); 已移除的旧数据源; 财联社 nodeapi/telegraphList(404)。
 //
 // @author ixxxxoooo
 package news

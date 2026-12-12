@@ -112,10 +112,11 @@
     const order = { trend: 0, limit: 1, lhb: 2 }; out.sort((x, y) => (order[x.rule] ?? 9) - (order[y.rule] ?? 9)); return (tagCache[key] = out);
   };
   const tagChip = (id, t, mini) => `<span class="tg ${t.tone} ${mini ? 'mini' : ''}" data-hint="tag:${id}:${t.k}">${t.label}</span>`;
-  TD.tagsHtml = (id) => {
-    const all = TD.tagsOf(id); if (!all.length) return `<div class="tagrow"><span class="faint" style="font-size:11.5px">没有触发任何标签(或已在 设置 → 技术标签 全部关闭)</span></div>`;
-    const st = ST(); const max = st.tagMore ? 99 : 6; const shown = all.slice(0, max);
-    return `<div class="tagrow">${I('tag', 12)}${shown.map((t) => tagChip(id, t)).join('')}${all.length > 6 ? `<button class="tg more" data-act="toggle" data-k="tagMore">${st.tagMore ? '收起' : `+${all.length - 6}`}</button>` : ''}<span class="tagnote">技术指标判定 · 悬停看规则</span></div>`;
+  // inline=true:名称/代码那一行后面的内联标签(不占单独一行);悬停整组显示「技术指标判定」提示,逐个标签悬停看规则。
+  TD.tagsHtml = (id, inline) => {
+    const all = TD.tagsOf(id); if (!all.length) return '';
+    const st = ST(); const lim = inline ? 3 : 6; const max = st.tagMore ? 99 : lim; const shown = all.slice(0, max);
+    return `<span class="tagrow ${inline ? 'inline' : ''}" title="技术指标判定 · 悬停看规则">${shown.map((t) => tagChip(id, t)).join('')}${all.length > lim ? `<button class="tg more" data-act="toggle" data-k="tagMore">${st.tagMore ? '收起' : `+${all.length - lim}`}</button>` : ''}</span>`;
   };
   TD.rowTags = (id) => { const n = P().tagShow; if (!n) return ''; const s = SY(id); if (s.kind !== 'stock' && s.kind !== 'etf') return ''; const ts = TD.tagsOf(id).filter((t) => t.rule !== 'trend').slice(0, n); return ts.map((t) => `<span class="mtg ${t.tone}">${t.label.replace(/\(.*\)/, '')}</span>`).join(''); };
   // 过滤框支持 #标签(例:#金叉、#放量)

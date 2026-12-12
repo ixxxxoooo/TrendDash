@@ -611,6 +611,7 @@ body[data-lights="compact"] .tl { gap: 6px; } body[data-lights="compact"] .tl i 
 .tagrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; color: var(--t2); } .tagrow > svg { width: 13px; height: 13px; flex: none; }
 .tg { display: inline-flex; align-items: center; height: 20px; padding: 0 9px; border-radius: 10px; font-size: 11px; font-family: inherit; border: 0; cursor: help; background: var(--chip); color: var(--t2); }
 .tg.up { background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--up); } .tg.down { background: color-mix(in srgb, var(--down) 14%, transparent); color: var(--down); } .tg.warn { background: rgba(255,149,0,.16); color: var(--warn); } .tg.more { cursor: pointer; }
+.tagrow.inline { margin: 0 0 0 2px; flex-wrap: nowrap; min-width: 0; align-self: center; } .tagrow.inline .tg { flex: none; }
 .tagnote { font-size: 10.5px; color: var(--t3); margin-left: 4px; }
 .mtg { display: inline-block; margin-left: 6px; font-size: 9.5px; padding: 0 5px; border-radius: 7px; line-height: 14px; vertical-align: 1px; background: var(--chip); color: var(--t2); } .mtg.up { background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--up); } .mtg.down { background: color-mix(in srgb, var(--down) 14%, transparent); color: var(--down); } .mtg.warn { background: rgba(255,149,0,.16); color: var(--warn); }
 .srow.sel .mtg { background: rgba(255,255,255,.22); color: #fff; }
