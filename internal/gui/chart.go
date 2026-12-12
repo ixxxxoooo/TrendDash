@@ -6,6 +6,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 )
 
@@ -441,6 +442,8 @@ type klineWindow struct {
 
 type klineChart struct {
 	win            klineWindow
+	ind            core.KIndicator // 副图 / 叠加指标
+	ix             indicatorSet    // 与 win.bars 对齐的指标窗口
 	period         data.KLinePeriod
 	decimals       int
 	redUp, stealth bool
@@ -450,7 +453,7 @@ type klineChart struct {
 var klineMAPeriods = [3]int{5, 10, 20}
 
 // newKLineChart 按视图窗口取可见的那几根,并计算 MA5/10/20(从完整序列算,翻到哪里均线都连续)。
-func newKLineChart(se data.KLineSeries, view klineView, redUp, stealth bool) *klineChart {
+func newKLineChart(se data.KLineSeries, view klineView, ind core.KIndicator, redUp, stealth bool) *klineChart {
 	n := len(se.Bars)
 	start, end := view.window(n)
 	w := klineWindow{bars: se.Bars[start:end]}
@@ -461,13 +464,21 @@ func newKLineChart(se data.KLineSeries, view klineView, redUp, stealth bool) *kl
 	if dec <= 0 {
 		dec = se.Symbol.Kind().Decimals()
 	}
-	return &klineChart{win: w, period: se.Period, decimals: dec, redUp: redUp, stealth: stealth, start: start, total: n}
+	kc := &klineChart{win: w, ind: ind, period: se.Period, decimals: dec, redUp: redUp, stealth: stealth, start: start, total: n}
+	if ind != core.KIndVolume {
+		kc.ix = computeIndicators(se.Bars).slice(start, end)
+	}
+	return kc
 }
 
 // minimapHeight K 线底部为总览条预留的高度。
 func (c *klineChart) minimapHeight() float32 { return chartMinimapHeight }
 
 func (c *klineChart) hasVolume() bool {
+	switch c.ind {
+	case core.KIndMACD, core.KIndKDJ, core.KIndRSI:
+		return len(c.win.bars) > 0 // 指标副图不依赖成交量
+	}
 	for _, b := range c.win.bars {
 		if b.Volume > 0 {
 			return true
@@ -480,7 +491,7 @@ func (c *klineChart) insets() (float32, float32) { return 62, 30 }
 
 func (c *klineChart) same(o chartContent) bool {
 	x, ok := o.(*klineChart)
-	if !ok || x.period != c.period || x.decimals != c.decimals || x.redUp != c.redUp || x.stealth != c.stealth ||
+	if !ok || x.period != c.period || x.ind != c.ind || x.decimals != c.decimals || x.redUp != c.redUp || x.stealth != c.stealth ||
 		x.start != c.start || x.total != c.total || len(x.win.bars) != len(c.win.bars) {
 		return false
 	}
@@ -499,7 +510,11 @@ func (c *klineChart) domain() (lo, hi float64) {
 	for _, b := range c.win.bars {
 		lo, hi = math.Min(lo, b.Low), math.Max(hi, b.High)
 	}
-	for _, ma := range c.win.mas {
+	lines := c.win.mas[:]
+	if c.ind == core.KIndBOLL {
+		lines = append(append([][]float64{}, lines...), c.ix.bollU, c.ix.bollL)
+	}
+	for _, ma := range lines {
 		for _, v := range ma {
 			if !math.IsNaN(v) {
 				lo, hi = math.Min(lo, v), math.Max(hi, v)
@@ -525,8 +540,11 @@ func klineTickIndices(count int) []int {
 	return out
 }
 
-// klineDateLabel 月 K 显示 yy-MM,日/周 K 显示 yy-MM-dd。
+// klineDateLabel 月 K 显示 yy-MM,日/周 K 显示 yy-MM-dd,分钟 K 显示 MM-dd HH:mm。
 func klineDateLabel(date string, period data.KLinePeriod) string {
+	if period.IsMinute() && len(date) >= 16 {
+		return date[5:16]
+	}
 	short := date
 	if len(date) >= 10 {
 		short = date[2:]
@@ -540,7 +558,12 @@ func klineDateLabel(date string, period data.KLinePeriod) string {
 func (c *klineChart) draw(p *ui.Painter, g chartGeometry, pal chartPalette) {
 	c.drawPrice(p, g.price, pal)
 	if g.hasVol {
-		c.drawVolume(p, g.volume, pal)
+		switch c.ind {
+		case core.KIndMACD, core.KIndKDJ, core.KIndRSI:
+			c.drawIndicator(p, g.volume, pal)
+		default:
+			c.drawVolume(p, g.volume, pal)
+		}
 	}
 	c.drawMinimap(p, g.mini, pal)
 }
@@ -605,22 +628,104 @@ func (c *klineChart) drawPrice(p *ui.Painter, r ui.Rect, pal chartPalette) {
 	}
 	cols := [3]s.Color{pal.warn, pal.blue, pal.purple}
 	for k, ma := range c.win.mas {
-		var seg [][2]float32
-		flush := func() {
-			if len(seg) > 1 {
-				p.StrokePolyline(seg, 1, cols[k])
-			}
-			seg = seg[:0]
-		}
-		for i, v := range ma {
-			if math.IsNaN(v) {
-				flush()
-				continue
-			}
-			seg = append(seg, [2]float32{xOf(i), yOf(v)})
-		}
-		flush()
+		strokeSeries(p, ma, xOf, yOf, cols[k])
 	}
+	if c.ind == core.KIndBOLL {
+		strokeSeries(p, c.ix.bollU, xOf, yOf, pal.text.Alpha(.7))
+		strokeSeries(p, c.ix.bollM, xOf, yOf, pal.text.Alpha(.45))
+		strokeSeries(p, c.ix.bollL, xOf, yOf, pal.text.Alpha(.7))
+		drawText(p, "BOLL(20,2)", r.X+4, r.Y+2, alignLeft, pal.text, 9, false)
+	}
+}
+
+// strokeSeries 把一条指标线(NaN 处断开)画成折线。
+func strokeSeries(p *ui.Painter, vals []float64, xOf func(int) float32, yOf func(float64) float32, col s.Color) {
+	var seg [][2]float32
+	flush := func() {
+		if len(seg) > 1 {
+			p.StrokePolyline(seg, 1, col)
+		}
+		seg = seg[:0]
+	}
+	for i, v := range vals {
+		if math.IsNaN(v) {
+			flush()
+			continue
+		}
+		seg = append(seg, [2]float32{xOf(i), yOf(v)})
+	}
+	flush()
+}
+
+// drawIndicator 副图:MACD / KDJ / RSI。
+func (c *klineChart) drawIndicator(p *ui.Painter, r ui.Rect, pal chartPalette) {
+	bars := c.win.bars
+	if len(bars) == 0 {
+		return
+	}
+	c.drawGrid(p, r, pal)
+	xOf := func(i int) float32 { return r.X + r.W*c.fraction(i) }
+	// 取各指标的纵轴范围。
+	var series [][]float64
+	var cols []s.Color
+	var label string
+	lo, hi := math.Inf(1), math.Inf(-1)
+	scan := func(vs ...[]float64) {
+		for _, a := range vs {
+			for _, v := range a {
+				if !math.IsNaN(v) {
+					lo, hi = math.Min(lo, v), math.Max(hi, v)
+				}
+			}
+		}
+	}
+	switch c.ind {
+	case core.KIndMACD:
+		series, cols, label = [][]float64{c.ix.dif, c.ix.dea}, []s.Color{pal.warn, pal.blue}, "MACD(12,26,9)"
+		scan(c.ix.dif, c.ix.dea, c.ix.hist)
+		m := math.Max(math.Abs(lo), math.Abs(hi))
+		lo, hi = -m, m // 零轴居中
+	case core.KIndKDJ:
+		series, cols, label = [][]float64{c.ix.k, c.ix.d, c.ix.j}, []s.Color{pal.warn, pal.blue, pal.purple}, "KDJ(9,3,3)"
+		scan(c.ix.k, c.ix.d, c.ix.j)
+		lo, hi = math.Min(lo, 0), math.Max(hi, 100)
+	default:
+		series, cols, label = [][]float64{c.ix.rsi}, []s.Color{pal.warn}, "RSI(14)"
+		lo, hi = 0, 100
+	}
+	if math.IsInf(lo, 1) || hi-lo < 1e-9 {
+		lo, hi = -1, 1
+	}
+	span := hi - lo
+	yOf := func(v float64) float32 { return r.Y + r.H*(1-float32((v-lo)/span)) }
+	ref := func(v float64) {
+		drawLine(p, r.X, yOf(v), r.X+r.W, yOf(v), .5, pal.grid)
+		drawText(p, fmtPrice(v, 2), r.X-6, yOf(v), alignRight, pal.text, 9, true)
+	}
+	switch c.ind {
+	case core.KIndMACD:
+		ref(0)
+		bodyW := float32(math.Max(1.5, float64(r.W/float32(len(bars)+1))*0.65))
+		for i, h := range c.ix.hist {
+			col := pal.down
+			if h >= 0 {
+				col = pal.up
+			}
+			y0, y1 := yOf(0), yOf(h)
+			top, hgt := math.Min(float64(y0), float64(y1)), math.Abs(float64(y1-y0))
+			p.Fill(ui.Rect{X: xOf(i) - bodyW/2, Y: float32(top), W: bodyW, H: float32(math.Max(hgt, 1))}, col, 0)
+		}
+	case core.KIndRSI:
+		ref(30)
+		ref(70)
+	case core.KIndKDJ:
+		ref(20)
+		ref(80)
+	}
+	for k, a := range series {
+		strokeSeries(p, a, xOf, yOf, cols[k])
+	}
+	drawText(p, label, r.X+4, r.Y+2, alignLeft, pal.text, 9, false)
 }
 
 func (c *klineChart) drawVolume(p *ui.Painter, r ui.Rect, pal chartPalette) {

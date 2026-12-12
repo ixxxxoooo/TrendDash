@@ -5,6 +5,7 @@
 package data
 
 import (
+	"context"
 	"math"
 	"strings"
 	"time"
@@ -594,10 +595,33 @@ const (
 	PeriodDay   KLinePeriod = "day"
 	PeriodWeek  KLinePeriod = "week"
 	PeriodMonth KLinePeriod = "month"
+	// 分钟 K 线:目前仅 A 股个股 / ETF / 指数(新浪源)支持。
+	PeriodM5  KLinePeriod = "m5"
+	PeriodM15 KLinePeriod = "m15"
+	PeriodM30 KLinePeriod = "m30"
+	PeriodM60 KLinePeriod = "m60"
 )
 
-// AllPeriods 全部周期(界面顺序)。
-var AllPeriods = []KLinePeriod{PeriodDay, PeriodWeek, PeriodMonth}
+// AllPeriods 全部周期(界面顺序):分钟 → 日 → 周 → 月。
+var AllPeriods = []KLinePeriod{PeriodM5, PeriodM15, PeriodM30, PeriodM60, PeriodDay, PeriodWeek, PeriodMonth}
+
+// IsMinute 是否分钟周期。
+func (p KLinePeriod) IsMinute() bool { return p.MinuteScale() > 0 }
+
+// MinuteScale 分钟周期的分钟数(5/15/30/60);非分钟周期返回 0。
+func (p KLinePeriod) MinuteScale() int {
+	switch p {
+	case PeriodM5:
+		return 5
+	case PeriodM15:
+		return 15
+	case PeriodM30:
+		return 30
+	case PeriodM60:
+		return 60
+	}
+	return 0
+}
 
 // Title 界面标题。
 func (p KLinePeriod) Title() string {
@@ -606,8 +630,42 @@ func (p KLinePeriod) Title() string {
 		return "周K"
 	case PeriodMonth:
 		return "月K"
+	case PeriodM5:
+		return "5分"
+	case PeriodM15:
+		return "15分"
+	case PeriodM30:
+		return "30分"
+	case PeriodM60:
+		return "60分"
 	}
 	return "日K"
+}
+
+// SupportsMinuteKLine 该标的是否有分钟 K 线数据(A 股个股 / ETF / 指数;期货与全球指数暂无)。
+func SupportsMinuteKLine(sym Symbol) bool { return !sym.IsFuture() }
+
+// KLineAdjust 复权方式。
+type KLineAdjust string
+
+const (
+	AdjustNone KLineAdjust = "none" // 不复权
+	AdjustQFQ  KLineAdjust = "qfq"  // 前复权
+)
+
+type adjustCtxKey struct{}
+
+// WithKLineAdjust 在 ctx 里携带期望的复权方式,供数据源读取(不改动 Router 接口)。
+func WithKLineAdjust(ctx context.Context, adj KLineAdjust) context.Context {
+	return context.WithValue(ctx, adjustCtxKey{}, adj)
+}
+
+// KLineAdjustFrom 读取 ctx 里的复权方式;未设置时返回前复权(沿用此前的行为)。
+func KLineAdjustFrom(ctx context.Context) KLineAdjust {
+	if v, ok := ctx.Value(adjustCtxKey{}).(KLineAdjust); ok && v != "" {
+		return v
+	}
+	return AdjustQFQ
 }
 
 // EastmoneyKlt 东财 klt 参数。
@@ -626,7 +684,7 @@ func (p KLinePeriod) TencentKey() string { return string(p) }
 
 // KLineBar 单根 K 线。
 type KLineBar struct {
-	// Date 交易日(周/月 K 为该周期最后一个交易日),格式 yyyy-MM-dd。
+	// Date 交易日(周/月 K 为该周期最后一个交易日),格式 yyyy-MM-dd;分钟 K 为 yyyy-MM-dd HH:mm(周期结束时刻)。
 	Date   string
 	Open   float64
 	Close  float64
@@ -647,6 +705,8 @@ type KLineSeries struct {
 	Source ProviderID
 	// Decimals 价格小数位(东财随响应给出,其余按品种类别)。
 	Decimals int
+	// Adjust 数据实际的复权方式(新浪等源不提供复权,可能与请求不同);空等同不复权。
+	Adjust KLineAdjust
 }
 
 // MovingAverage 简单移动平均:前 n-1 根为 NaN;n<=0 时全为 NaN。

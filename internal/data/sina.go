@@ -155,6 +155,9 @@ func (p *SinaProvider) FetchMinute(ctx context.Context, sym Symbol) (MinuteSerie
 func (p *SinaProvider) FetchKLine(ctx context.Context, sym Symbol, period KLinePeriod) (KLineSeries, error) {
 	if !sym.IsFuture() {
 		scale := map[KLinePeriod]int{PeriodDay: 240, PeriodWeek: 1200, PeriodMonth: 7200}[period]
+		if m := period.MinuteScale(); m > 0 {
+			scale = m
+		}
 		if scale == 0 {
 			scale = 240
 		}
@@ -165,6 +168,9 @@ func (p *SinaProvider) FetchKLine(ctx context.Context, sym Symbol, period KLineP
 			return KLineSeries{}, err
 		}
 		return parseSinaKLine(data, sym, period, sinaLayoutAShare, 1)
+	}
+	if period.IsMinute() {
+		return KLineSeries{}, ErrUnsupported // 期货 / 全球指数暂无分钟 K 线
 	}
 	m, ok := futuresSinaMapping(sym.Code)
 	if !ok {

@@ -150,11 +150,15 @@ func (d *DemoRouter) Minute(_ context.Context, sym Symbol) (Routed[MinuteSeries]
 }
 
 // KLine 实现 Router:生成 250 根随机游走 K 线。
-func (d *DemoRouter) KLine(_ context.Context, sym Symbol, period KLinePeriod) (Routed[KLineSeries], error) {
+func (d *DemoRouter) KLine(ctx context.Context, sym Symbol, period KLinePeriod) (Routed[KLineSeries], error) {
 	prev, dec := demoBase(sym)
 	r := demoSeed("k:" + sym.Full() + string(period))
 	price := prev * (0.8 + r.Float64()*0.3)
 	step := map[KLinePeriod]time.Duration{PeriodDay: 24 * time.Hour, PeriodWeek: 7 * 24 * time.Hour, PeriodMonth: 30 * 24 * time.Hour}[period]
+	layout := "2006-01-02"
+	if m := period.MinuteScale(); m > 0 {
+		step, layout = time.Duration(m)*time.Minute, "2006-01-02 15:04"
+	}
 	if step == 0 {
 		step = 24 * time.Hour
 	}
@@ -167,11 +171,11 @@ func (d *DemoRouter) KLine(_ context.Context, sym Symbol, period KLinePeriod) (R
 		hi := math.Max(open, price) + prev*r.Float64()*0.006
 		lo := math.Min(open, price) - prev*r.Float64()*0.006
 		bars = append(bars, KLineBar{
-			Date: day.Format("2006-01-02"), Open: round(open, dec), Close: round(price, dec), High: round(hi, dec), Low: round(lo, dec),
+			Date: day.Format(layout), Open: round(open, dec), Close: round(price, dec), High: round(hi, dec), Low: round(lo, dec),
 			Volume: math.Round(50000 + r.Float64()*900000), Amount: math.Round((1 + r.Float64()*50) * 1e8),
 		})
 	}
-	return Routed[KLineSeries]{Value: KLineSeries{Symbol: sym, Period: period, Bars: bars, Source: ProviderTencent, Decimals: dec}, Provider: ProviderTencent}, nil
+	return Routed[KLineSeries]{Value: KLineSeries{Symbol: sym, Period: period, Bars: bars, Source: ProviderTencent, Decimals: dec, Adjust: KLineAdjustFrom(ctx)}, Provider: ProviderTencent}, nil
 }
 
 var demoCatalog = []SearchResult{

@@ -552,8 +552,8 @@ func (s *QuoteStore) runMinuteWatch(ctx context.Context, sym data.Symbol, tradin
 }
 
 // WatchKLine 后台轮询 K 线;返回 stop。
-func (s *QuoteStore) WatchKLine(sym data.Symbol, period data.KLinePeriod, tradingInterval time.Duration, onUpdate func(KLineState)) (stop func()) {
-	key := sym.Full() + "#" + string(period)
+func (s *QuoteStore) WatchKLine(sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust, tradingInterval time.Duration, onUpdate func(KLineState)) (stop func()) {
+	key := sym.Full() + "#" + string(period) + "#" + string(adj)
 	ctx, cancel := context.WithCancel(context.Background())
 	gen := atomic.AddUint64(&watchGen, 1)
 	s.mu.Lock()
@@ -562,7 +562,7 @@ func (s *QuoteStore) WatchKLine(sym data.Symbol, period data.KLinePeriod, tradin
 	}
 	s.klineWatches[key] = &klineWatch{gen: gen, cancel: cancel}
 	s.mu.Unlock()
-	go s.runKLineWatch(ctx, sym, period, tradingInterval, onUpdate)
+	go s.runKLineWatch(ctx, sym, period, adj, tradingInterval, onUpdate)
 	return func() {
 		cancel()
 		s.mu.Lock()
@@ -573,12 +573,12 @@ func (s *QuoteStore) WatchKLine(sym data.Symbol, period data.KLinePeriod, tradin
 	}
 }
 
-func (s *QuoteStore) runKLineWatch(ctx context.Context, sym data.Symbol, period data.KLinePeriod,
+func (s *QuoteStore) runKLineWatch(ctx context.Context, sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust,
 	tradingInterval time.Duration, onUpdate func(KLineState)) {
 	if onUpdate == nil {
 		return
 	}
-	cacheKey := sym.Full() + "#" + string(period)
+	cacheKey := sym.Full() + "#" + string(period) + "#" + string(adj)
 	state := KLineState{}
 	s.mu.Lock()
 	if v, ok := s.klineSession[cacheKey]; ok {
@@ -596,7 +596,7 @@ func (s *QuoteStore) runKLineWatch(ctx context.Context, sym data.Symbol, period 
 		}
 		gotFresh := true
 		if !s.power.Suspended() {
-			series, err := s.KLine(ctx, sym, period)
+			series, err := s.KLine(data.WithKLineAdjust(ctx, adj), sym, period)
 			if err == nil {
 				s.mu.Lock()
 				s.klineSession[cacheKey] = series

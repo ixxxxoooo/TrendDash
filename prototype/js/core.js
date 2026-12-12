@@ -133,7 +133,7 @@
       floatingVisible: true, floatingStyle: 'list', floatingSymbols: ['sh000001', 'sz399001', 'sz399006', 'sh000300', 'sh588170'], floatingGroup: null,
       opacity: 85, fade: true, clickThrough: false, autoUpdate: true, launchAtLogin: true,
       catStyle: 'full', catCollapsedStyle: 'rail', catCollapsed: false, catSummary: 'full', smartCats: true,
-      alertsOn: true, alertQuietClosed: true, alertSound: true, kInd: 'vol', kAdj: 'none', sessionMark: true, calendarAuto: true,
+      alertsOn: true, alertQuietClosed: true, alertSound: true, kInd: 'vol', kAdj: 'qfq', sessionMark: true, calendarAuto: true,
     },
     groups: TD.defaultGroups(),
     sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,

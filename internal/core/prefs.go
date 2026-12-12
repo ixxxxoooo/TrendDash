@@ -114,7 +114,7 @@ func applySchema3Defaults(d *PrefsData) {
 	d.CatStyle, d.CatCollapsedStyle, d.CatCollapsed = CatFull, CatRail, false
 	d.CatSummary, d.SmartCats = CatSummaryFull, true
 	d.SortBy = SortCustom
-	d.KInd, d.KAdj = KIndVolume, KAdjNone
+	d.KInd, d.KAdj = KIndVolume, KAdjQFQ
 	d.SessionMark = true
 	d.AlertsOn, d.AlertQuietClosed, d.AlertSound = true, true, true
 }

@@ -109,13 +109,18 @@ type segOpt struct {
 
 // segmented 分段控件:chip 底、圆角 8、内边距 2;选中项白底带阴影。
 func segmented(opts []segOpt, get func() string, set func(string)) ui.Element {
+	return segmentedPad(opts, get, set, 12)
+}
+
+// segmentedPad 同 segmented,可指定每个选项的横向内边距(图表头里选项多,用紧凑版)。
+func segmentedPad(opts []segOpt, get func() string, set func(string), padX float32) ui.Element {
 	return ui.Row().Style(
 		s.Background(colChip), s.Radius(8), s.Padding(2), s.Gap(2), s.NoShrink(true), s.Align(s.Center),
 	).Children(func() {
 		for _, o := range opts {
 			on := func() bool { return get() == o.Value }
 			ui.ButtonBase().Label(o.Title).OnClick(func() { set(o.Value) }).Style(
-				s.PaddingX(12), s.PaddingY(3), s.Radius(6), s.FontSize(12), s.NoWrap(true),
+				s.PaddingX(padX), s.PaddingY(3), s.Radius(6), s.FontSize(12), s.NoWrap(true),
 				s.TextColor(colT1), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center),
 				s.When(on, s.Background(s.LightDark(rgba(255, 255, 255, 1), rgba(255, 255, 255, .18))), s.FontWeight(s.Medium),
 					s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: rgba(0, 0, 0, .18)})),

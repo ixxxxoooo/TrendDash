@@ -90,7 +90,7 @@ func TestMainWindowKLineNavigate(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到「回到最新」按钮")
 	}
-	p := ui.Point{X: r.X, Y: r.Y + 150} // 按钮正下方就是图表区
+	p := ui.Point{X: r.X, Y: r.Y + 200} // 按钮正下方就是图表区
 	tt.Wheel(p, -400, 0, true, 0)
 	settle(tt)
 	saveShot(t, tt, "main-kline-back")
@@ -198,7 +198,7 @@ func TestMainWindowKLineDrag(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到「回到最新」")
 	}
-	from := ui.Point{X: r.X, Y: r.Y + 150}
+	from := ui.Point{X: r.X, Y: r.Y + 200}
 	tt.PressButton(from, 0, 1)
 	for i := 1; i <= 6; i++ {
 		tt.MoveTo(ui.Point{X: from.X + float32(i)*20, Y: from.Y})

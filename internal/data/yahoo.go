@@ -93,6 +93,9 @@ func (p *YahooProvider) FetchMinute(ctx context.Context, sym Symbol) (MinuteSeri
 }
 
 func (p *YahooProvider) FetchKLine(ctx context.Context, sym Symbol, period KLinePeriod) (KLineSeries, error) {
+	if period.IsMinute() {
+		return KLineSeries{}, ErrUnsupported
+	}
 	code := futuresYahooCode(sym.Code)
 	if code == "" {
 		return KLineSeries{}, ErrUnsupported

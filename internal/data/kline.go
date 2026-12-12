@@ -97,7 +97,11 @@ func parseSinaKLine(data []byte, sym Symbol, period KLinePeriod, layout sinaKLin
 		if c <= 0 || h < l {
 			continue
 		}
-		if len(date) > 10 {
+		if period.IsMinute() {
+			if len(date) > 16 { // yyyy-MM-dd HH:mm:ss → yyyy-MM-dd HH:mm
+				date = date[:16]
+			}
+		} else if len(date) > 10 {
 			date = date[:10]
 		}
 		vol := num(row, "volume", "v")
@@ -118,7 +122,7 @@ func parseSinaKLine(data []byte, sym Symbol, period KLinePeriod, layout sinaKLin
 	if len(daily) == 0 {
 		return KLineSeries{}, &InvalidDataError{Reason: "新浪K线为空"}
 	}
-	if layout != sinaLayoutAShare {
+	if layout != sinaLayoutAShare && !period.IsMinute() {
 		daily = aggregateKLine(daily, period)
 	}
 	if len(daily) > KLineFetchCount {
@@ -132,7 +136,7 @@ func parseSinaKLine(data []byte, sym Symbol, period KLinePeriod, layout sinaKLin
 			decimals = inferSinaDecimals(daily[len(daily)-1].Close)
 		}
 	}
-	return KLineSeries{Symbol: sym, Period: period, Bars: daily, Source: ProviderSina, Decimals: decimals}, nil
+	return KLineSeries{Symbol: sym, Period: period, Bars: daily, Source: ProviderSina, Decimals: decimals, Adjust: AdjustNone}, nil
 }
 
 func parseYahooKLine(data []byte, sym Symbol, period KLinePeriod) (KLineSeries, error) {

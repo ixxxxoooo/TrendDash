@@ -27,6 +27,8 @@ const (
 
 func modePeriod(mode string) (data.KLinePeriod, bool) {
 	switch mode {
+	case string(data.PeriodM5), string(data.PeriodM15), string(data.PeriodM30), string(data.PeriodM60):
+		return data.KLinePeriod(mode), true
 	case modeDay:
 		return data.PeriodDay, true
 	case modeWeek:
@@ -83,16 +85,17 @@ func (m *Model) detailView(c *ui.Context, full string) {
 		})
 	}
 	startKline := func(p data.KLinePeriod) {
+		adj := data.KLineAdjust(m.PrefsSig.Peek().KAdj)
 		if stopKline != nil {
 			stopKline()
 		}
 		klineSt.Set(core.KLineState{Loading: true})
-		stopKline = m.Store.WatchKLine(sym, p, 10*time.Second, func(st core.KLineState) {
+		stopKline = m.Store.WatchKLine(sym, p, adj, 10*time.Second, func(st core.KLineState) {
 			m.post(func() { klineSt.Set(st) })
 		})
 	}
 	ui.Watch(func() int { return retry.Get() }, func(_, _ int) { startMinute() })
-	ui.Watch(func() string { return fmt.Sprintf("%s#%d", mode.Get(), retry.Get()) }, func(_, _ string) {
+	ui.Watch(func() string { return fmt.Sprintf("%s#%d#%s", mode.Get(), retry.Get(), m.PrefsSig.Get().KAdj) }, func(_, _ string) {
 		if p, ok := modePeriod(mode.Peek()); ok {
 			startKline(p)
 		} else if stopKline != nil {
@@ -120,7 +123,7 @@ func (m *Model) detailView(c *ui.Context, full string) {
 			if st.Series == nil || len(st.Series.Bars) == 0 {
 				return nil
 			}
-			return newKLineChart(*st.Series, view.Get(), redUp, stealth)
+			return newKLineChart(*st.Series, view.Get(), m.PrefsSig.Get().KInd, redUp, stealth)
 		}
 		st := minuteSt.Get()
 		if st.Series == nil || len(st.Series.Bars) == 0 {
@@ -362,21 +365,24 @@ func (m *Model) chartHead(sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signa
 		prevTitle = "昨结"
 	}
 	isK := func() bool { _, ok := modePeriod(mode.Get()); return ok }
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-		segmented([]segOpt{{modeMinute, "分时"}, {modeDay, "日K"}, {modeWeek, "周K"}, {modeMonth, "月K"}},
-			mode.Get, mode.Set)
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+		opts := []segOpt{{modeMinute, "分时"}}
+		if data.SupportsMinuteKLine(sym) { // 期货 / 全球指数暂无分钟 K 线,不显示这些周期
+			for _, p := range []data.KLinePeriod{data.PeriodM5, data.PeriodM15, data.PeriodM30, data.PeriodM60} {
+				opts = append(opts, segOpt{string(p), p.Title()})
+			}
+		}
+		opts = append(opts, segOpt{modeDay, "日K"}, segOpt{modeWeek, "周K"}, segOpt{modeMonth, "月K"})
+		segmentedPad(opts, mode.Get, mode.Set, 8)
 		ui.Show(isK, func() { m.klineControls(klineSt, view) })
 		ui.Spacer()
-		ui.Show(isK, func() {
-			for k, period := range klineMAPeriods {
-				legend([]s.Color{colWarn, colAccent, colPurple}[k], m.maLegend(klineSt, hoverBar, view, period))
-			}
-		}, func() {
+		ui.Show(func() bool { return !isK() }, func() {
 			legend(func() s.Color { return m.trendColorOr(q.Get().trend(fPrice), m.UpColor.Get()) }, "分时")
 			legend(colWarn, "均价")
 			legend(colT2, prevTitle)
 		})
 	})
+	ui.Show(isK, func() { m.klineOptions(sym, mode, klineSt, hoverBar, view) })
 	ui.Show(func() bool { return isK() && hoverBar.Get() >= 0 || isK() && klineSt.Get().Series != nil }, func() {
 		m.klineInfoBar(klineSt, hoverBar, view)
 	})
@@ -864,6 +870,37 @@ func (m *Model) newKLineNav(klineSt *ui.Signal[core.KLineState], view *ui.Signal
 		zoom:  func(factor float64, anchor float32) { view.Set(view.Peek().zoomBy(factor, anchor, total())) },
 		reset: func() { view.Set(defaultKLineView(data.KLineVisibleCount)) },
 	}
+}
+
+// klineOptions K 线第二行:副图指标、复权方式与均线图例。
+func (m *Model) klineOptions(sym data.Symbol, mode *ui.Signal[string], klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signal[int], view *ui.Signal[klineView]) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+		segmentedPad([]segOpt{{string(core.KIndVolume), "成交量"}, {string(core.KIndMACD), "MACD"}, {string(core.KIndKDJ), "KDJ"},
+			{string(core.KIndRSI), "RSI"}, {string(core.KIndBOLL), "BOLL"}},
+			func() string { return string(m.PrefsSig.Get().KInd) },
+			func(v string) { m.UpdatePrefs(func(d *core.PrefsData) { d.KInd = core.KIndicator(v) }) }, 8)
+		// 复权只对 A 股个股 / ETF 的日周月 K 有意义:分钟线与指数没有复权概念。
+		canAdj := func() bool {
+			p, isK := modePeriod(mode.Get())
+			return isK && !p.IsMinute() && sym.Kind() != data.KindIndex && !sym.IsFuture()
+		}
+		ui.Show(canAdj, func() {
+			segmentedPad([]segOpt{{string(core.KAdjQFQ), "前复权"}, {string(core.KAdjNone), "不复权"}},
+				func() string { return string(m.PrefsSig.Get().KAdj) },
+				func(v string) { m.UpdatePrefs(func(d *core.PrefsData) { d.KAdj = core.KAdjust(v) }) }, 8)
+			// 数据源实际没给复权数据时(例如腾讯不可用、回退到新浪)提示一下。
+			ui.Show(func() bool {
+				st := klineSt.Get()
+				return st.Series != nil && string(m.PrefsSig.Get().KAdj) == string(core.KAdjQFQ) && st.Series.Adjust != data.AdjustQFQ
+			}, func() {
+				ui.Text("当前数据源未提供复权").Style(s.FontSize(10.5), s.TextColor(colWarn), s.NoWrap(true))
+			})
+		})
+		ui.Spacer()
+		for k, period := range klineMAPeriods {
+			legend([]s.Color{colWarn, colAccent, colPurple}[k], m.maLegend(klineSt, hoverBar, view, period))
+		}
+	})
 }
 
 // klineControls 图表头里的 K 线控件:缩小 / 放大 / 回到最新。

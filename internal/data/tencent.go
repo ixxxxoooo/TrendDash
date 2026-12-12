@@ -93,10 +93,14 @@ func (p *TencentProvider) FetchQuotes(ctx context.Context, symbols []Symbol) ([]
 }
 
 func (p *TencentProvider) FetchKLine(ctx context.Context, sym Symbol, period KLinePeriod) (KLineSeries, error) {
-	if sym.IsFuture() {
+	if sym.IsFuture() || period.IsMinute() {
 		return KLineSeries{}, ErrUnsupported
 	}
-	url := "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + sym.Full() + "," + period.TencentKey() + ",,," + strconv.Itoa(KLineFetchCount) + ",qfq"
+	suffix := ""
+	if KLineAdjustFrom(ctx) == AdjustQFQ {
+		suffix = ",qfq"
+	}
+	url := "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + sym.Full() + "," + period.TencentKey() + ",,," + strconv.Itoa(KLineFetchCount) + suffix
 	data, err := p.http.Get(ctx, url, nil)
 	if err != nil {
 		return KLineSeries{}, err
@@ -150,8 +154,10 @@ func parseTencentKLine(data []byte, sym Symbol, period KLinePeriod) (KLineSeries
 	all, _ := root["data"].(map[string]any)
 	node, _ := all[sym.Full()].(map[string]any)
 	key := "qfq" + period.TencentKey()
+	adjust := AdjustQFQ
 	rows, _ := node[key].([]any)
 	if rows == nil {
+		adjust = AdjustNone
 		rows, _ = node[period.TencentKey()].([]any)
 	}
 	if len(rows) == 0 {
@@ -183,7 +189,7 @@ func parseTencentKLine(data []byte, sym Symbol, period KLinePeriod) (KLineSeries
 	if len(bars) == 0 {
 		return KLineSeries{}, &InvalidDataError{Reason: "K线为空"}
 	}
-	return KLineSeries{Symbol: sym, Period: period, Bars: bars, Source: ProviderTencent, Decimals: sym.Kind().Decimals()}, nil
+	return KLineSeries{Symbol: sym, Period: period, Bars: bars, Source: ProviderTencent, Decimals: sym.Kind().Decimals(), Adjust: adjust}, nil
 }
 
 func parseTencentQuotes(text string) []Quote {

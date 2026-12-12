@@ -131,7 +131,7 @@ func normalizeCategoryPrefs(d *PrefsData) {
 		d.KInd = KIndVolume
 	}
 	if d.KAdj != KAdjNone && d.KAdj != KAdjQFQ {
-		d.KAdj = KAdjNone
+		d.KAdj = KAdjQFQ
 	}
 	d.Recent = dedupeStrings(d.Recent)
 	if len(d.Recent) > RecentMax {

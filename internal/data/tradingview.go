@@ -84,6 +84,9 @@ func (p *TradingViewProvider) FetchMinute(ctx context.Context, sym Symbol) (Minu
 }
 
 func (p *TradingViewProvider) FetchKLine(ctx context.Context, sym Symbol, period KLinePeriod) (KLineSeries, error) {
+	if period.IsMinute() {
+		return KLineSeries{}, ErrUnsupported
+	}
 	code := futuresTradingViewCode(sym.Code)
 	if code == "" {
 		return KLineSeries{}, ErrUnsupported
