@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const TD = window.TD; const ST = () => TD.state; const I = TD.icon; const SY = (id) => TD.symbols[id];
-  TD.version = '1.5.0'; TD.newVersion = '1.6.0';
+  TD.version = '1.0.0'; TD.newVersion = '1.1.0';
 
   /* ---------- 通用小件 ---------- */
   const sw = (k, dis) => `<button class="switch ${TD.get(k) ? 'on' : ''}" ${dis ? 'disabled' : ''} data-act="toggle" data-k="${k}" role="switch" aria-checked="${!!TD.get(k)}"></button>`;
@@ -31,8 +31,8 @@
     const arrow = p.trayArrow ? (t === 'up' ? '▲' : t === 'down' ? '▼' : '–') : '';
     const q = (k) => TD.qtext(id, k);
     const metric = { price_pct: `${q('price')} ${q('pct')}`, price: q('price'), pct: q('pct'), chg_pct: `${q('chg')} ${q('pct')}` }[p.trayMetric] || q('price');
-    const stale = ST().health === 'stale' ? ' <span class="stale">⚠︎</span>' : '';
-    return `<span>${lab ? `<span class="nm">${lab}</span> ` : ''}${arrow ? `<span class="arw">${arrow}</span> ` : ''}${metric}${stale}</span>`;
+    const stale = ST().health === 'stale' ? ' <span class="warnmk">⚠︎</span>' : '';
+    return `<span>${lab ? `<span class="nm">${lab}</span> ` : ''}${arrow ? `<span class="arw ${t}">${arrow}</span> ` : ''}${metric}${stale}</span>`;
   };
   TD.stiInner = () => {
     const m = TD.trayModel(); const p = ST().prefs;
@@ -66,7 +66,7 @@
       return `<div class="prow ${min ? 'min' : ''} ${open ? 'open' : ''}" data-act="popExpand" data-arg="${id}" data-ctx="item:${id}"><div class="main">
         <div style="min-width:0"><div class="nm">${s.name}${pin}</div>${min ? '' : `<div class="cd">${s.code} ${kindTag(s)}</div>`}</div><span class="spacer"></span>
         ${min ? '' : `<div class="px">${TD.qtext(id, 'price')}</div>`}<div class="badge-chg num ${TD.cls(id, 'pct')}" data-q="pct:${id}">${TD.val(id, 'pct')}</div></div>
-        <div class="exp">${TD.spark(id, { w: '100%', h: 58, fill: true, base: true, lw: 1.2 })}<div class="stats"><div><span>今开</span>${TD.val(id, 'open')}</div><div><span>最高</span>${TD.val(id, 'high')}</div><div><span>最低</span>${TD.val(id, 'low')}</div><div><span>成交额</span>${s.amt || '--'}</div></div></div></div>`;
+        <div class="exp"><div class="exp-in"><div class="exp-body">${TD.spark(id, { w: '100%', h: 58, fill: true, base: true, lw: 1.2 })}<div class="stats"><div><span>今开</span>${TD.val(id, 'open')}</div><div><span>最高</span>${TD.val(id, 'high')}</div><div><span>最低</span>${TD.val(id, 'low')}</div><div><span>成交额</span>${s.amt || '--'}</div></div></div></div></div></div>`;
     }).join('');
     const body = query.trim()
       ? `<div class="pop-list" style="height:344px">${TD.searchHtml(query, g.id)}</div>`
@@ -87,7 +87,7 @@
     else if (style === 'capsule') inner = `<div class="sum" style="display:contents" data-act="floatCycle"><span class="nm">${SY(cyc).name}</span><span class="px">${TD.qtext(cyc, 'price')}</span><span class="pc">${TD.qtext(cyc, 'pct')}</span></div>`;
     else if (style === 'card') { const s = SY(cyc); inner = `<div data-act="floatCycle" style="height:100%"><div class="t"><b>${s.name}</b><span class="num">${s.code}</span></div><div class="p"><span class="px">${TD.qtext(cyc, 'price')}</span><span class="c">${TD.qtext(cyc, 'pct')}<br>${TD.qtext(cyc, 'chg')}</span></div>${TD.spark(cyc, { w: '100%', h: 40, fill: true, lw: 1.2 })}<div class="hl num"><span>高 ${TD.val(cyc, 'high')}</span><span>低 ${TD.val(cyc, 'low')}</span></div></div>`; }
     else inner = ids.map((id) => { const s = SY(id); return `<div class="frow" data-ctx="item:${id}" data-act="openDetail" data-arg="${id}"><div class="sum"><span class="nm">${s.name}</span>${TD.spark(id, { w: 38, h: 16 })}<span class="px">${TD.qtext(id, 'price')}</span><span class="pc">${TD.qtext(id, 'pct')}</span></div>
-      <div class="exp">${TD.spark(id, { w: '100%', h: 58, fill: true, base: true, lw: 1.2 })}<div class="stats num"><div><span>今开</span>${TD.val(id, 'open')}</div><div><span>最高</span>${TD.val(id, 'high')}</div><div><span>最低</span>${TD.val(id, 'low')}</div><div><span>成交额</span>${s.amt || '--'}</div></div></div></div>`; }).join('');
+      <div class="exp"><div class="exp-in"><div class="exp-body">${TD.spark(id, { w: '100%', h: 58, fill: true, base: true, lw: 1.2 })}<div class="stats num"><div><span>今开</span>${TD.val(id, 'open')}</div><div><span>最高</span>${TD.val(id, 'high')}</div><div><span>最低</span>${TD.val(id, 'low')}</div><div><span>成交额</span>${s.amt || '--'}</div></div></div></div></div></div>`; }).join('');
     const cat = F.catOpen && !o.static ? `<div class="catpanel">${[[null, '默认', TD.floatSymbols.length], ['all', '全部', TD.allItems().length], ...ST().groups.map((g) => [g.id, g.name, g.items.length])].map(([v, t, n]) => `<div class="ci" data-act="floatGroup" data-arg="${v}"><span class="ck">${p.floatingGroup === v ? '✓' : ''}</span>${t}<span class="n">${v === null ? '' : n}</span></div>`).join('')}</div>` : '';
     return `<div class="fwrap" data-floating data-ctx="float:x">${cat}<div class="${cls}">${inner}${o.static ? '' : `<div class="fbtns"><button class="fbtn tip" data-tip="分类" data-act="floatCat">${I('grid', 9)}</button>${style !== 'capsule' ? `<button class="fbtn" data-act="floatClose" title="关闭">✕</button>` : ''}</div>`}</div></div>`;
   };
@@ -167,7 +167,7 @@
       (symPick && ids.length ? frm(m.content === 'icon' ? '着色依据' : '显示哪一只', '只能从下面的「菜单栏标的」里选', seg('prefs.traySymbol', ids.map((id) => [id, SY(id).name]))) : '') +
       (m.content !== 'icon' ? frm('显示信息', '', seg('prefs.trayMetric', [['price_pct', '价格 + 涨跌幅'], ['price', '价格'], ['pct', '涨跌幅'], ['chg_pct', '涨跌额 + 涨跌幅']])) +
         frm('名称标识', '', seg('prefs.label', [['name', '名称'], ['code', '代码'], ['none', '不显示']])) +
-        frm('涨跌箭头 ▲▼', '菜单栏文字无法着色,用箭头表达涨跌方向(色盲友好)', sw('prefs.trayArrow'))
+        frm('涨跌箭头 ▲▼', '文字已按涨跌着色;再叠一个箭头,不依赖颜色也能看出方向(色盲友好)', sw('prefs.trayArrow'))
         : frm('图标随涨跌着色', '开:图标按所选标的涨跌显示红 / 绿;关:跟随系统菜单栏的黑 / 白', sw('prefs.trayTint'))) +
       frm('菜单栏标的(最多 5 只)', '轮播与「指定标的」都从这里选;在任意标的上点图钉即可加入', pinned(p.pinned, 'togglePin')) +
       frm('Popover 极简模式(仅名称与涨跌幅)', '', sw('prefs.popoverMinimal'));
@@ -178,7 +178,7 @@
     const keys = [['⌥⌘F', '显示 / 隐藏悬浮窗'], ['⌥⌘L', '悬浮窗穿透锁定开关'], ['⌥⌘H', '老板键:一键隐藏 / 恢复所有窗口'], ['⌥⌘M', '摸鱼模式开关'], ['⌘,', '打开偏好设置(应用内任意窗口)']];
     return `<div class="settings"><div class="jump">${jumps.map(([i, t]) => `<button class="chip" data-act="jump" data-arg="${i}">${t}</button>`).join('')}</div>` +
       fsec('sec-refresh', '刷新', frm('交易时段刷新间隔', '交易时间(9:15–11:30、13:00–15:05)按此间隔刷新;午休每 1 分钟;盘后与夜间不后台轮询,仅在打开界面时请求一次。系统睡眠、锁屏、屏保时自动暂停。', seg('prefs.refresh', [[3, '3 秒'], [5, '5 秒'], [10, '10 秒']])) + frm('当前状态', '', `<span class="muted num">每 ${p.refresh} 秒 · 更新于 <span data-clock>${tradeClock()}</span></span>`)) +
-      fsec('sec-look', '外观', frm('红涨绿跌(A 股习惯)', p.redUp ? '上涨显示红色,下跌显示绿色' : '已反转:上涨显示绿色,下跌显示红色', sw('redUp')) + frm('摸鱼模式(⌥⌘M 一键切换)', '涨跌色降为低饱和灰调、关闭价格变动闪色,整体不再醒目;红涨绿跌的方向习惯保持不变。', sw('stealth')) + frm('外观主题', '跟随系统外观,也可手动指定', seg('theme', [['light', '浅色'], ['dark', '深色']]))) +
+      fsec('sec-look', '外观', frm('红涨绿跌(A 股习惯)', p.redUp ? '上涨显示红色,下跌显示绿色' : '已反转:上涨显示绿色,下跌显示红色', sw('redUp')) + frm('摸鱼模式(⌥⌘M 一键切换)', '涨跌色降为低饱和灰调、关闭价格变动闪色,整体不再醒目;红涨绿跌的方向习惯保持不变。', sw('stealth')) + frm('外观主题', '跟随系统外观,也可手动指定', seg('theme', [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']]))) +
       fsec('sec-menubar', '菜单栏', menubarRows(p)) +
       fsec('sec-float', '悬浮迷你窗', frm('显示悬浮窗', '', sw('prefs.floatingVisible')) + frm('形态', '', seg('prefs.floatingStyle', [['capsule', '胶囊'], ['list', '迷你列表'], ['card', '卡片']])) +
         frm('背景不透明度', '', `<input type="range" class="slider" min="30" max="100" value="${p.opacity}" style="width:200px" data-bind="prefs.opacity" data-live="1" data-unit="%"><span class="num muted" style="width:40px" data-val="prefs.opacity">${p.opacity}%</span>`) +

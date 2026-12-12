@@ -202,7 +202,7 @@ body[data-theme="dark"] .mbar { color: #eee; }
 .sti { display: inline-flex; align-items: center; gap: 6px; padding: 0 7px; height: 22px; border-radius: 5px; cursor: pointer; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
 .sti:hover, .sti.on { background: rgba(120,120,128,.35); }
 .sti .nm { color: inherit; opacity: .9; }
-.sti.mono-mode .up, .sti.mono-mode .down, .sti.mono-mode .flat { color: inherit; }
+.sti .up, .sti .down { font-weight: 600; } .sti .flat { color: inherit; opacity: .72; font-weight: 600; } .sti .warnmk { color: var(--warn); }
 .sti .sep2 { opacity: .35; }
 .sti .arw { opacity: .85; font-size: 10px; }
 .sti .gly { display: inline-flex; align-items: center; }
@@ -226,8 +226,6 @@ body[data-theme="dark"] .mbar-prev { color: #eee; }
 .prow .px { width: 78px; text-align: right; font-weight: 600; font-size: 14px; } .prow.min .nm { font-size: 12.5px; }
 .badge-chg { min-width: 62px; text-align: center; padding: 3px 0; border-radius: 6px; color: #fff; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
 .badge-chg.up { background: var(--up); color: #fff; } .badge-chg.down { background: var(--down); color: #fff; } .badge-chg.flat { background: #8e8e93; color: #fff; }
-.prow .exp { max-height: 0; overflow: hidden; transition: max-height .22s ease, opacity .22s; opacity: 0; padding: 0 16px; }
-.prow:hover .exp, .prow.open .exp { max-height: 100px; opacity: 1; transition-delay: .35s; padding-bottom: 8px; }
 .prow:hover, .prow.open { background: var(--card); }
 .prow .exp .stats { display: flex; text-align: center; margin-top: 2px; } .prow .exp .stats div { flex: 1; font-size: 10.5px; font-weight: 500; } .prow .exp .stats span { display: block; font-size: 9px; color: var(--t3); font-weight: 400; }
 .pop-foot { height: 30px; border-top: .5px solid var(--sep); display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 10.5px; color: var(--t2); }
@@ -291,8 +289,7 @@ body[data-stealth="true"] .flash-up, body[data-stealth="true"] .flash-down { ani
 .float.list { width: 280px; padding: 6px 0; }
 .frow { padding: 0 2px; } .frow .sum { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 6px; } .frow .nm { width: 70px; font-weight: 500; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .frow .px { margin-left: auto; width: 72px; text-align: right; font-weight: 600; font-size: 12.5px; } .frow .pc { width: 52px; text-align: right; font-weight: 600; font-size: 11.5px; }
-.frow .exp { max-height: 0; overflow: hidden; opacity: 0; transition: max-height .22s ease, opacity .22s; padding: 0 12px; }
-.frow:hover .exp { max-height: 96px; opacity: 1; transition-delay: .25s; padding-bottom: 6px; } .frow:hover { background: var(--card); }
+.frow:hover { background: var(--card); }
 .frow .exp .stats { display: flex; text-align: center; } .frow .exp .stats div { flex: 1; font-size: 10.5px; font-weight: 500; } .frow .exp .stats span { display: block; font-size: 9px; color: var(--t2); font-weight: 400; }
 .float.card { width: 206px; height: 132px; padding: 9px 12px; cursor: pointer; }
 .float.card .t { display: flex; gap: 5px; align-items: baseline; padding-right: 36px; } .float.card .t b { font-size: 12px; } .float.card .t span { font-size: 10px; color: var(--t2); }
@@ -325,4 +322,76 @@ body[data-stealth="true"] .flash-up, body[data-stealth="true"] .flash-down { ani
 .arch .m.go { background: rgba(0,173,216,.14); color: #00a0c8; } .arch .m.ui { background: rgba(175,82,222,.14); color: #af52de; }
 @media (max-width: 1100px) { .g4, .g5 { grid-template-columns: repeat(2, 1fr); } .g3 { grid-template-columns: repeat(2, 1fr); } .nav { width: 200px; } .page { margin-left: 200px; padding: 20px; } }
 
-.mbar-prev.dark-bar { background: #2b2b2e; color: #eee; border-color: rgba(255,255,255,.12); }
+.mbar-prev.dark-bar { --red: #ff5e57; --green: #33d178; background: #2b2b2e; color: #eee; border-color: rgba(255,255,255,.12); }
+
+/* ==========================================================
+   5. 动效系统(Motion)与 Liquid Glass(材质)——与原生实现 1:1
+   ========================================================== */
+:root {
+  /* 动效令牌:Snappy 弹簧在 CSS 里的近似(先快后稳,几乎无回弹);时长即原生 ui.Snappy 的体感 */
+  --ease-snappy: cubic-bezier(.22, 1, .36, 1);
+  --ease-smooth: cubic-bezier(.4, 0, .2, 1);
+  --dur-expand: .30s; --dur-collapse: .22s; --dur-fade: .18s;
+  --dwell-popover: .35s; --dwell-float: .25s; --leave-grace: .10s;
+}
+
+/* 展开 / 收起:grid 行高 0fr → 1fr,动画直接到内容的真实高度(max-height 方案会有「空转」的卡顿感);
+   内容按最终尺寸布局并被裁剪,展开过程中文字不重排;内容比容器略晚淡入。 */
+.prow .exp, .frow .exp { display: grid; grid-template-rows: 0fr; opacity: 0;
+  transition: grid-template-rows var(--dur-collapse) var(--ease-snappy) var(--leave-grace), opacity .12s linear var(--leave-grace); }
+.exp-in { min-height: 0; overflow: hidden; }
+.prow .exp-body { padding: 0 16px 8px; } .frow .exp-body { padding: 0 12px 6px; }
+.prow:hover .exp, .prow.open .exp { grid-template-rows: 1fr; opacity: 1;
+  transition: grid-template-rows var(--dur-expand) var(--ease-snappy) var(--dwell-popover), opacity .2s ease-out calc(var(--dwell-popover) + .05s); }
+.prow.open .exp { transition-delay: 0s, .05s; }
+.frow:hover .exp { grid-template-rows: 1fr; opacity: 1;
+  transition: grid-template-rows var(--dur-expand) var(--ease-snappy) var(--dwell-float), opacity .2s ease-out calc(var(--dwell-float) + .05s); }
+.frow:hover, .prow:hover, .prow.open { transition: background-color var(--dur-fade) var(--ease-smooth); }
+
+/* ---------- Liquid Glass ----------
+   Regular:磨砂 + 提亮,边缘高光(rim)+ 内侧弱光(inner)+ 左上镜面反光(spec);Clear:几乎不模糊,用于照片 / 壁纸之上。
+   Interactive:按下时略微变大,悬停点亮边沿。macOS 26+ 用 glass.Glass 着色器绘制;低版本 / 降低透明度回退为不透明表面。 */
+body {
+  --glass-top: rgba(255,255,255,.66); --glass-bot: rgba(255,255,255,.44);
+  --glass-rim: rgba(255,255,255,.95); --glass-edge: rgba(255,255,255,.55); --glass-inner: rgba(255,255,255,.55);
+  --glass-spec: rgba(255,255,255,.55); --glass-blur: 28px; --glass-sat: 1.8;
+}
+body[data-theme="dark"] {
+  --glass-top: rgba(74,74,82,.58); --glass-bot: rgba(34,34,40,.50);
+  --glass-rim: rgba(255,255,255,.30); --glass-edge: rgba(255,255,255,.16); --glass-inner: rgba(255,255,255,.10);
+  --glass-spec: rgba(255,255,255,.22);
+}
+.popover, .pop, .ctx, .catpanel, .chart .tipbox, .tip-pop, .ibtn.glass, .toast-glass {
+  background: linear-gradient(180deg, var(--glass-top), var(--glass-bot));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  box-shadow: var(--shadow-pop), inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-edge), inset 0 -12px 18px -14px var(--glass-inner);
+}
+.float {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--glass-top) calc(var(--float-opacity) * 100%), transparent), color-mix(in srgb, var(--glass-bot) calc(var(--float-opacity) * 100%), transparent));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  box-shadow: var(--shadow-pop), inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-edge), inset 0 -12px 18px -14px var(--glass-inner);
+}
+/* 左上镜面反光:一层径向渐变,不拦截鼠标 */
+.popover::after, .float::after, .catpanel::after, .pop::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(120% 70% at 12% -8%, var(--glass-spec), transparent 55%); opacity: .55; }
+.ibtn.glass { transition: transform .15s var(--ease-snappy), box-shadow .15s; }
+.ibtn.glass:hover { box-shadow: var(--shadow-pop), inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), 0 0 0 2px var(--accent-soft); }
+.ibtn.glass:active { transform: scale(1.06); }
+/* Clear:壁纸 / 图片之上的通透玻璃 */
+.glass-clear { background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,.08)); backdrop-filter: blur(6px) saturate(1.4);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), inset 0 0 0 .5px rgba(255,255,255,.4), 0 6px 18px rgba(0,0,0,.14); }
+.glass-regular { background: linear-gradient(180deg, var(--glass-top), var(--glass-bot)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  box-shadow: var(--shadow-pop), inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-edge), inset 0 -12px 18px -14px var(--glass-inner); }
+.glass-tint { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 78%, transparent), color-mix(in srgb, var(--accent) 58%, transparent)); color: #fff;
+  backdrop-filter: blur(20px) saturate(1.8); box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 0 0 .5px rgba(255,255,255,.3), 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent); }
+.glass-demo { position: relative; padding: 14px 18px; border-radius: 22px; display: inline-flex; align-items: center; gap: 8px; font-weight: 500; cursor: pointer; transition: transform .15s var(--ease-snappy); }
+.glass-demo:active { transform: scale(1.05); }
+.stage-wall { background: var(--wall), radial-gradient(circle at 80% 20%, rgba(255,255,255,.5), transparent 40%); border-radius: 16px; padding: 28px; position: relative; overflow: hidden; }
+.stage-wall::before { content: ""; position: absolute; width: 180px; height: 180px; right: 12%; top: -40px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.7), transparent 70%); }
+/* 减弱动态效果 */
+@media (prefers-reduced-motion: reduce) {
+  .prow .exp, .frow .exp, .prow:hover .exp, .prow.open .exp, .frow:hover .exp { transition: opacity .12s linear !important; }
+  .dialog, .toast, .catpanel { animation: none !important; }
+}
+/* 主题切换:整页淡入淡出(View Transition),避免「半边先变」的闪烁 */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; animation-timing-function: var(--ease-smooth); }

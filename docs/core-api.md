@@ -25,13 +25,13 @@ type PrefsData struct {
     RefreshInterval      int      // 3/5/10,非法值回退 3
     RedUp                bool     // 红涨绿跌,默认 true
     Stealth              bool     // 摸鱼模式(不进备份)
-    MenuBarLabel         LabelMode
+    MenuBarLabel         LabelMode // 名称标识,默认 none(只显示「价格 涨跌幅」)
     MenuBarCompact       bool     // 1.0 旧字段,仅用于读取旧偏好时迁移(→ MenuBarLabel=none),归一化后恒为 false
     MenuBarRotate        bool     // 1.0 旧字段,仅用于迁移(→ TrayContent=rotate),归一化后恒为 false
     TrayContent          TrayContent // 菜单栏显示内容,默认 "symbol";文字模式不带图标
     TraySymbol           string   // 「指定标的」显示的那一只,必须在 Pinned 里,否则回落到第一只
     TrayMetric           TrayMetric  // 文字模式显示的信息,默认 "price_pct"
-    TrayArrow            bool     // 文字前加 ▲▼ 表达涨跌方向,默认 true
+    TrayArrow            bool     // 价格前再加一个 ▲▼(文字本身已按涨跌着色),默认 false
     TrayIconTint         bool     // 仅图标模式下让图标按涨跌着色,默认 false
     Pinned               []string // 菜单栏标的(轮播池),完整代码,最多 5 个(超出挤掉最早),默认 ["sh000001"]
     PopoverMinimal       bool

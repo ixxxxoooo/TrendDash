@@ -20,7 +20,13 @@ type iconStamp struct {
 	kind                 int
 	redUp, stealth, dark bool
 	set                  bool
+	// text / minW 文字位图的内容与最小宽度(仅文字模式)。
+	text string
+	minW int
 }
+
+// kindBitmap 文字模式:托盘图标是按涨跌着色的文字位图(brand.RenderText)。
+const kindBitmap = -1
 
 // createTray 创建菜单栏常驻项并绑定点击:左键切换 Popover,右键弹菜单。
 func (a *App) createTray() error {
@@ -51,17 +57,31 @@ func (a *App) updateTray() {
 	info := a.m.Tray(int(a.rotate.Load()))
 	dark := a.dark.Load()
 
+	// 文字模式:标题要按涨跌着色,而系统托盘标题是不能局部着色的纯文本,
+	// 所以把文字画成非模板位图当图标,标题置空。系统字体缺失时回退为纯文本标题。
+	bitmap := len(info.Segs) > 0 && brand.FontsAvailable()
+
 	a.trayMu.Lock()
-	kind := brand.Kind(info.Title != "", info.Tint, info.HasQuote, info.Trend)
-	icon := iconStamp{kind: kind, set: true}
-	if kind != brand.KindTemplate && kind != brand.KindBlank {
-		icon.redUp, icon.stealth, icon.dark = info.RedUp, info.Stealth, dark
+	var icon iconStamp
+	if bitmap {
+		icon = iconStamp{kind: kindBitmap, set: true, text: brand.SegsKey(info.Segs), minW: info.MinWidth,
+			redUp: info.RedUp, stealth: info.Stealth, dark: dark}
+	} else {
+		kind := brand.Kind(info.Title != "", info.Tint, info.HasQuote, info.Trend)
+		icon = iconStamp{kind: kind, set: true}
+		if kind != brand.KindTemplate && kind != brand.KindBlank {
+			icon.redUp, icon.stealth, icon.dark = info.RedUp, info.Stealth, dark
+		}
 	}
 	setIcon := icon != a.lastIcon
 	if setIcon {
 		a.lastIcon = icon
 	}
-	text := trayStamp{title: info.Title, tip: info.ToolTip}
+	title := info.Title
+	if bitmap {
+		title = ""
+	}
+	text := trayStamp{title: title, tip: info.ToolTip}
 	setText := text != a.lastTray
 	if setText {
 		a.lastTray = text
@@ -69,13 +89,21 @@ func (a *App) updateTray() {
 	a.trayMu.Unlock()
 
 	if setIcon {
-		png, tmpl := brand.Glyph(kind, info.RedUp, info.Stealth, dark)
+		var (
+			png  []byte
+			tmpl bool
+		)
+		if bitmap {
+			png = brand.RenderText(info.Segs, brand.TextStyle{RedUp: info.RedUp, Stealth: info.Stealth, Dark: dark, MinWidth: info.MinWidth})
+		} else {
+			png, tmpl = brand.Glyph(icon.kind, info.RedUp, info.Stealth, dark)
+		}
 		if err := t.SetIcon(png, tmpl); err != nil {
 			log.Println("设置菜单栏图标失败:", err)
 		}
 	}
 	if setText {
-		t.SetTitle(info.Title)
+		t.SetTitle(title)
 		tip := appName
 		if info.ToolTip != "" {
 			tip += "\n" + info.ToolTip

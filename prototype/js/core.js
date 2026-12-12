@@ -108,9 +108,9 @@
 
   /* ---------- 全局状态(持久化到 localStorage,便于反复评审) ---------- */
   const defaults = () => ({
-    theme: 'light', redUp: true, stealth: false, live: true, page: 'overview',
+    theme: 'system', redUp: true, stealth: false, live: true, page: 'overview',
     prefs: {
-      refresh: 3, label: 'name', trayContent: 'symbol', traySymbol: 'sh000001', trayMetric: 'price_pct', trayArrow: true, trayTint: false,
+      refresh: 3, label: 'none', trayContent: 'symbol', traySymbol: 'sh000001', trayMetric: 'price_pct', trayArrow: false, trayTint: false,
       pinned: ['sh000001', 'sh600519'], popoverMinimal: false,
       floatingVisible: true, floatingStyle: 'list', floatingSymbols: ['sh000001', 'sz399001', 'sz399006', 'sh000300', 'sh588170'], floatingGroup: null,
       opacity: 85, fade: true, clickThrough: false, autoUpdate: true, launchAtLogin: true,
@@ -120,7 +120,7 @@
     pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false }, addGroupId: 'g1', addQuery: '',
     update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
   });
-  const KEY = 'td-proto-v2';
+  const KEY = 'td-proto-v3';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { /* 忽略 */ }
   TD.state = Object.assign(defaults(), saved.persist || {});
@@ -133,16 +133,25 @@
   const setPath = (o, path, v) => { const ks = path.split('.'); let t = o; ks.slice(0, -1).forEach((k) => (t = t[k])); t[ks[ks.length - 1]] = v; };
   const getPath = (o, path) => path.split('.').reduce((t, k) => (t == null ? t : t[k]), o);
   TD.get = (path) => getPath(TD.state, path);
+  // 外观:system 跟随系统(prefers-color-scheme),与原生 Appearance 偏好("" / light / dark)一一对应。
+  const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  TD.resolvedTheme = () => (TD.state.theme === 'system' ? (mq && mq.matches ? 'dark' : 'light') : TD.state.theme);
+  if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (TD.state.theme === 'system') { TD.applyBody(); TD.render(); } });
   TD.applyBody = () => {
     const b = document.body, s = TD.state;
-    b.dataset.theme = s.theme; b.dataset.redup = String(s.redUp); b.dataset.stealth = String(s.stealth);
+    b.dataset.theme = TD.resolvedTheme(); b.dataset.redup = String(s.redUp); b.dataset.stealth = String(s.stealth);
     document.documentElement.style.setProperty('--float-opacity', s.prefs.opacity / 100);
   };
   // 设置值:silent 时不触发整页重绘(例如拖动滑块)
   TD.set = (path, v, silent) => {
-    setPath(TD.state, path, v); TD.save(); TD.applyBody();
-    if (path === 'prefs.refresh' || path === 'live') TD.restartTicker();
-    if (!silent) TD.render();
+    const apply = () => {
+      setPath(TD.state, path, v); TD.save(); TD.applyBody();
+      if (path === 'prefs.refresh' || path === 'live') TD.restartTicker();
+      if (!silent) TD.render();
+    };
+    // 切换外观时整页交叉淡化,避免「一半先变」的闪烁(不支持 View Transition 或要求减弱动态效果时直接切换)。
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (path === 'theme' && document.startViewTransition && !reduce) document.startViewTransition(apply); else apply();
   };
   TD.render = () => TD._render && TD._render();
   const parse = (v) => (v === 'true' ? true : v === 'false' ? false : v === 'null' ? null : v !== '' && !isNaN(v) ? Number(v) : v);

@@ -20,10 +20,12 @@ const (
 	floatRadius        = 12
 	floatListRowH      = 30
 	floatExpandedExtra = 96
-	floatCatWidth      = 124
-	floatCatGap        = 8
-	floatCatRowH       = 26
-	floatCatMaxRows    = 8
+	// floatResizeShrinkDelay 收起时等卡片动画跑完再缩窗口。
+	floatResizeShrinkDelay = floatCardMotionDur + 60*time.Millisecond
+	floatCatWidth          = 124
+	floatCatGap            = 8
+	floatCatRowH           = 26
+	floatCatMaxRows        = 8
 	// FloatingCategoryAll 「全部自选」分类的特殊标识。
 	FloatingCategoryAll = "all"
 )
@@ -155,11 +157,29 @@ func (m *Model) FloatingView() func() {
 			return [2]float32{w, h}
 		}, func(a, b [2]float32) bool { return a == b })
 		// 窗口尺寸变化时通知控制器调整(保持右上角不动)。
+		// 窗口是原生的,没法跟着内容做动画:变高(展开)时先把窗口撑大,卡片再慢慢长出来;
+		// 变矮(收起)时等卡片收完再缩窗口,否则窗口会比内容先缩,把正在收起的内容截掉。
+		var (
+			cancelResize func()
+			curW, curH   float32
+		)
 		ui.Effect(func() {
 			sz := winSize.Get()
-			if m.Hooks.ResizeFloating != nil {
-				m.Hooks.ResizeFloating(sz[0], sz[1])
+			if cancelResize != nil {
+				cancelResize()
+				cancelResize = nil
 			}
+			apply := func() {
+				curW, curH = sz[0], sz[1]
+				if m.Hooks.ResizeFloating != nil {
+					m.Hooks.ResizeFloating(sz[0], sz[1])
+				}
+			}
+			if curH > 0 && sz[0] == curW && sz[1] < curH {
+				cancelResize = c.After(floatResizeShrinkDelay, apply)
+				return
+			}
+			apply()
 		})
 
 		// 鼠标离开主体与分类面板 0.6 秒后自动收起分类面板。
@@ -251,6 +271,7 @@ func (m *Model) floatCard(c *ui.Context, st *floatState, syms *ui.Memo[[]string]
 		s.Width(func() s.Length { return s.Px(size.Get()[0]) }),
 		s.Height(func() s.Length { return s.Px(size.Get()[1]) }),
 		s.NoShrink(true), s.Position(s.Relative), s.Radius(floatRadius), s.Overflow(s.Clip),
+		ui.Animate(floatCardMotion),
 		s.Background(func() s.Color { return colFloat.Alpha(float32(opaque())) }),
 		s.BorderWidth(.5), s.BorderColor(s.LightDark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .16))),
 		s.Opacity(func() float32 {
@@ -432,9 +453,10 @@ func (m *Model) floatList(c *ui.Context, st *floatState, syms *ui.Memo[[]string]
 		if st.hoverSym.Peek() == full {
 			return
 		}
-		delay := 120 * time.Millisecond
+		// 已有行展开时切换到另一行等得短一点;全部收起时再悬停要先停留一下。
+		delay := dwellSwitch
 		if st.hoverSym.Peek() == "" {
-			delay = 250 * time.Millisecond
+			delay = dwellFloat
 		}
 		cancel = c.After(delay, func() { st.hoverSym.Set(full); m.LoadSpark(full) })
 	}
@@ -493,7 +515,7 @@ func (m *Model) floatCategory(st *floatState, rows func() int, onHover func(bool
 						m.UpdatePrefs(func(p *core.PrefsData) { p.FloatingGroupID = id })
 					}).Style(
 						s.Width(s.Fill), s.Height(floatCatRowH), s.MarginX(4), s.PaddingX(8), s.Gap(4), s.Align(s.Center), s.Radius(6),
-						s.Hover(s.Background(colHover)), s.When(sel, s.Background(colHover)), s.Cursor(s.CursorPointer),
+						fadeColors, s.Hover(s.Background(colHover)), s.When(sel, s.Background(colHover)), s.Cursor(s.CursorPointer),
 					).Children(func() {
 						ui.Box().Style(s.Width(10), s.NoShrink(true)).Children(func() {
 							ui.Show(sel, func() { ui.Icon(icon("check")).Style(s.Width(9), s.Height(9), s.TextColor(colAccent)) })

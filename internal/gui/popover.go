@@ -3,7 +3,6 @@ package gui
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -17,9 +16,6 @@ import (
 
 // PopoverWidth Popover 宽度(与原型 / Swift 一致)。
 const PopoverWidth = 344
-
-// hoverExpandDelay 悬停多久后展开分时缩略图(避免鼠标划过时列表抖动)。
-const hoverExpandDelay = 350 * time.Millisecond
 
 // PopoverView 返回 Popover 的视图构造函数(每次打开 Popover 都会重新构造,状态随之重置)。
 func (m *Model) PopoverView() func() {
@@ -173,28 +169,40 @@ func (m *Model) popoverRow(c *ui.Context, it core.WatchItem, clickOpen, hot *ui.
 	pinned := ui.NewMemo(func() bool { return contains(m.PrefsSig.Get().Pinned, full) })
 	expanded := ui.NewMemo(func() bool { return clickOpen.Get() == it.ID || hot.Get() == it.ID })
 	var cancelHover func()
+	stopTimer := func() {
+		if cancelHover != nil {
+			cancelHover()
+			cancelHover = nil
+		}
+	}
 
 	ui.Watch(expanded.Get, func(on, _ bool) {
 		if on {
-			m.LoadSpark(full)
+			m.LoadSpark(full) // 点击展开(不经过悬停)时的兜底;重复调用会被去重
 		}
 	})
 
 	row := ui.Column().Style(
 		s.Width(s.Fill), s.PaddingX(4), s.Radius(6),
 		s.When(expanded.Get, s.Background(colCard)),
-		s.Hover(s.Background(colCard)),
+		fadeColors, s.Hover(s.Background(colCard)),
 	).OnHover(func(in bool) {
-		if cancelHover != nil {
-			cancelHover()
-			cancelHover = nil
-		}
+		stopTimer()
 		if in {
+			// 一进入就开始加载分时:350ms 停留之后展开时数据通常已就位,
+			// 不会在展开动画途中内容又变高一次(那就是「跳一下」)。
+			m.LoadSpark(full)
 			if hot.Peek() != it.ID {
-				cancelHover = c.After(hoverExpandDelay, func() { hot.Set(it.ID) })
+				cancelHover = c.After(dwellPopover, func() { hot.Set(it.ID) })
 			}
 		} else if hot.Peek() == it.ID {
-			hot.Set("")
+			// 离开后留 100ms 宽限:鼠标掠过行间缝隙或抖动一下,不会收起又展开。
+			id := it.ID
+			cancelHover = c.After(leaveGrace, func() {
+				if hot.Peek() == id {
+					hot.Set("")
+				}
+			})
 		}
 	}).OnClick(func() {
 		if clickOpen.Peek() == it.ID {
@@ -277,7 +285,7 @@ func contains(list []string, v string) bool {
 // expandedPanel 展开区:分时缩略图 + 今开/最高/最低/成交额四项。
 func (m *Model) expandedPanel(full string, q interface{ Get() QuoteVM }, sparkH, padX float32) {
 	sp := m.Spark(full)
-	ui.Column().Style(s.Width(s.Fill), s.PaddingX(padX), s.PaddingBottom(8), s.Gap(4)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.PaddingX(padX), s.PaddingBottom(8), s.Gap(4), expandAttrs).Children(func() {
 		ui.ZStack().Style(s.Width(s.Fill), s.Height(sparkH)).Children(func() {
 			m.sparkline(full, sparkH, 1.2, true, true, s.Width(s.Fill))
 			ui.Show(func() bool { return sp.Get().Series == nil }, func() {

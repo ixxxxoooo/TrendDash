@@ -21,7 +21,7 @@ func iconBtn(name, tip string, active boolFn, click func()) ui.Element {
 	}
 	return ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(click).Style(
 		s.Width(28), s.Height(28), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
-		s.Background(colChip), s.TextColor(colT1), s.Hover(s.Background(colHover)),
+		s.Background(colChip), s.TextColor(colT1), fadeColors, s.Hover(s.Background(colHover)),
 		s.When(active, s.Background(colAccentSoft), s.TextColor(colAccent)),
 		s.Cursor(s.CursorPointer), s.NoShrink(true),
 	).Children(func() {
@@ -33,7 +33,7 @@ func iconBtn(name, tip string, active boolFn, click func()) ui.Element {
 func plainIconBtn(name, tip string, size float32, click func()) ui.Element {
 	return ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(click).Style(
 		s.Width(22), s.Height(22), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(colT2), s.Hover(s.Background(colHover)), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.TextColor(colT2), fadeColors, s.Hover(s.Background(colHover)), s.Cursor(s.CursorPointer), s.NoShrink(true),
 	).Children(func() {
 		ui.Icon(icon(name)).Style(s.Width(size), s.Height(size))
 	})
@@ -79,17 +79,17 @@ func textBtn(label string, o btnOpt, click func()) ui.Element {
 	switch o.kind {
 	case btnPrimary:
 		st = s.Of(st, s.Background(colAccent), s.TextColor(colWhite), s.BorderWidth(0),
-			s.Hover(s.Background(s.LightDark(s.Hex("#0a6fe0"), s.Hex("#3a9bff")))))
+			fadeColors, s.Hover(s.Background(s.LightDark(s.Hex("#0a6fe0"), s.Hex("#3a9bff")))))
 	case btnDanger:
 		st = s.Of(st, s.Background(s.LightDark(s.Hex("#ffffff"), rgba(255, 255, 255, .1))), s.TextColor(colDanger),
-			s.BorderWidth(.5), s.BorderColor(colSep), s.Hover(s.Background(colHover)))
+			s.BorderWidth(.5), s.BorderColor(colSep), fadeColors, s.Hover(s.Background(colHover)))
 	case btnPlain:
-		st = s.Of(st, s.Background(s.Transparent), s.TextColor(colT1), s.BorderWidth(0), s.Hover(s.Background(colHover)))
+		st = s.Of(st, s.Background(s.Transparent), s.TextColor(colT1), s.BorderWidth(0), fadeColors, s.Hover(s.Background(colHover)))
 	default:
 		st = s.Of(st, s.Background(s.LightDark(s.Hex("#ffffff"), rgba(255, 255, 255, .1))), s.TextColor(colT1),
 			s.BorderWidth(.5), s.BorderColor(colSep),
 			s.Shadow(s.BoxShadow{Y: .5, Blur: 1, Color: s.LightDark(rgba(0, 0, 0, .08), s.Transparent)}),
-			s.Hover(s.Background(s.LightDark(s.Hex("#f4f4f6"), rgba(255, 255, 255, .14)))))
+			fadeColors, s.Hover(s.Background(s.LightDark(s.Hex("#f4f4f6"), rgba(255, 255, 255, .14)))))
 	}
 	if o.grow {
 		st = s.Of(st, s.Grow(1))
@@ -152,7 +152,7 @@ func chip(label string, on boolFn, click func()) ui.Element {
 	return ui.ButtonBase().Label(label).OnClick(click).Style(
 		s.PaddingX(10), s.PaddingY(2), s.Radius(99), s.FontSize(11), s.NoWrap(true), s.NoShrink(true),
 		s.Background(colChip), s.TextColor(colT2), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(colHover)),
+		fadeColors, s.Hover(s.Background(colHover)),
 		s.When(on, s.Background(colAccentSoft), s.TextColor(colAccent), s.FontWeight(s.Semibold)),
 	).Children(func() { ui.Text(label) })
 }

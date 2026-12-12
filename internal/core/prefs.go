@@ -10,6 +10,8 @@ import (
 
 // PrefsData 用户偏好快照(可序列化)。
 type PrefsData struct {
+	// Schema 偏好格式版本,用来做一次性迁移(见 normalizePrefs);0 表示 1.0 及更早。
+	Schema          int       `json:"schema,omitempty"`
 	RefreshInterval int       `json:"refreshInterval"`
 	RedUp           bool      `json:"redUp"`
 	Stealth         bool      `json:"stealth"`
@@ -21,7 +23,7 @@ type PrefsData struct {
 	// TrayContent 菜单栏显示内容;TraySymbol 是「指定标的」模式显示的那一只(必须在 Pinned 里)。
 	TrayContent TrayContent `json:"trayContent"`
 	TraySymbol  string      `json:"traySymbol,omitempty"`
-	// TrayMetric 文字模式显示的信息;TrayArrow 在文字前加 ▲▼ 表达涨跌方向;
+	// TrayMetric 文字模式显示的信息;TrayArrow 在价格前再加一个 ▲▼(文字本身已按涨跌着色,默认关闭);
 	// TrayIconTint 仅图标模式下让图标按涨跌着色。
 	TrayMetric           TrayMetric    `json:"trayMetric"`
 	TrayArrow            bool          `json:"trayArrow"`
@@ -53,15 +55,21 @@ type Prefs struct {
 	data PrefsData
 }
 
+// prefsSchema 当前偏好格式版本。
+//
+//	2:菜单栏文字改为按涨跌着色的位图,默认只显示「价格 涨跌幅」(不带名称、不带箭头)。
+const prefsSchema = 2
+
 func defaultPrefsData() PrefsData {
 	return PrefsData{
+		Schema:           prefsSchema,
 		RefreshInterval:  3,
 		RedUp:            true,
-		MenuBarLabel:     LabelName,
+		MenuBarLabel:     LabelNone,
 		TrayContent:      TrayContentSymbol,
 		TraySymbol:       "sh000001",
 		TrayMetric:       TrayMetricPricePct,
-		TrayArrow:        true,
+		TrayArrow:        false,
 		Pinned:           []string{"sh000001"},
 		FloatingStyle:    StyleList,
 		FloatingOpacity:  0.85,
@@ -78,7 +86,13 @@ func normalizePrefs(d *PrefsData) {
 			d.TrayContent = TrayContentRotate
 		}
 		d.TrayMetric = TrayMetricPricePct
-		d.TrayArrow = true
+	}
+	// 一次性迁移到 schema 2:新的菜单栏文字风格是「价格 涨跌幅」按涨跌着色,
+	// 名称与箭头默认都不显示(设置里仍可再打开)。
+	if d.Schema < prefsSchema {
+		d.Schema = prefsSchema
+		d.MenuBarLabel = LabelNone
+		d.TrayArrow = false
 	}
 	if d.MenuBarCompact {
 		d.MenuBarLabel = LabelNone
@@ -98,7 +112,7 @@ func normalizePrefs(d *PrefsData) {
 		d.RefreshInterval = 3
 	}
 	if d.MenuBarLabel != LabelName && d.MenuBarLabel != LabelCode && d.MenuBarLabel != LabelNone {
-		d.MenuBarLabel = LabelName
+		d.MenuBarLabel = LabelNone
 	}
 	switch d.FloatingStyle {
 	case StyleCapsule, StyleList, StyleCard:

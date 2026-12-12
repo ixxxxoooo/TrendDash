@@ -28,7 +28,7 @@ func TestLegacyTrayPrefsMigrate(t *testing.T) {
 	if d.MenuBarLabel != LabelNone {
 		t.Errorf("紧凑应迁移为名称标识「不显示」: %q", d.MenuBarLabel)
 	}
-	if !d.TrayArrow || d.TrayMetric != TrayMetricPricePct {
+	if d.TrayArrow || d.TrayMetric != TrayMetricPricePct {
 		t.Errorf("新选项应取默认值: arrow=%v metric=%q", d.TrayArrow, d.TrayMetric)
 	}
 	if d.MenuBarCompact || d.MenuBarRotate {
@@ -105,5 +105,30 @@ func TestTrayPrefsBackupRoundTrip(t *testing.T) {
 	dst2.applyImportedSettings(old)
 	if d := dst2.Get(); d.MenuBarLabel != LabelNone || d.TrayContent != TrayContentRotate {
 		t.Errorf("旧版字段应迁移: label=%q content=%q", d.MenuBarLabel, d.TrayContent)
+	}
+}
+
+// 新默认:菜单栏文字只显示「价格 涨跌幅」,名称与箭头都关;已是 schema 2 的用户选择不再被迁移覆盖。
+func TestTrayPrefsSchema2(t *testing.T) {
+	d := defaultPrefsData()
+	if d.MenuBarLabel != LabelNone || d.TrayArrow || d.Schema != prefsSchema {
+		t.Errorf("默认应不显示名称与箭头: %+v", d)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "prefs.json")
+	// 开发期的 1.1 偏好(无 schema):名称 + 箭头 → 一次性迁移为新风格。
+	old := `{"refreshInterval":3,"menuBarLabel":"name","trayContent":"symbol","trayMetric":"pricePct","trayArrow":true,"pinnedSymbols":["sh000001"]}`
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := NewPrefs(path)
+	if g := p.Get(); g.MenuBarLabel != LabelNone || g.TrayArrow || g.Schema != prefsSchema {
+		t.Fatalf("旧偏好应迁移到新风格: %+v", g)
+	}
+	// 迁移后用户再打开名称,重启后保持。
+	p.Update(func(d *PrefsData) { d.MenuBarLabel = LabelName; d.TrayArrow = true })
+	p2, _ := NewPrefs(path)
+	if g := p2.Get(); g.MenuBarLabel != LabelName || !g.TrayArrow {
+		t.Errorf("迁移只应执行一次: %+v", g)
 	}
 }

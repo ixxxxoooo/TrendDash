@@ -185,7 +185,7 @@ func searchRow(name string, sym data.Symbol, done bool, add func()) {
 		}
 		ui.ButtonBase().Label("添加到自选").Tooltip("添加到自选").OnClick(add).Style(
 			s.Width(22), s.Height(22), s.Radius(11), s.Align(s.Center), s.Justify(s.Center),
-			s.Background(colAccentSoft), s.TextColor(colAccent), s.Hover(s.Background(colAccent), s.TextColor(colWhite)),
+			s.Background(colAccentSoft), s.TextColor(colAccent), fadeColors, s.Hover(s.Background(colAccent), s.TextColor(colWhite)),
 			s.Cursor(s.CursorPointer),
 		).Children(func() { ui.Icon(icon("plus")).Style(s.Width(12), s.Height(12)) })
 	})

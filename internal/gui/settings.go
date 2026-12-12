@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/ixxxxoooo/TrendDash/internal/brand"
 	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 )
@@ -262,7 +263,7 @@ func (m *Model) secMenubar() ui.Element {
 		g.frmWhen(isText, "名称标识", nil, m.prefSeg([]segOpt{{"name", "名称"}, {"code", "代码"}, {"none", "不显示"}},
 			func(p core.PrefsData) string { return string(p.MenuBarLabel) },
 			func(p *core.PrefsData, v string) { p.MenuBarLabel = core.LabelMode(v) }))
-		g.frmWhen(isText, "涨跌箭头 ▲▼", "菜单栏文字无法着色,用箭头表达涨跌方向(色盲友好)",
+		g.frmWhen(isText, "涨跌箭头 ▲▼", "文字已按涨跌着色;再叠一个箭头,不依赖颜色也能看出方向(色盲友好)",
 			m.prefToggle("涨跌箭头", func(p core.PrefsData) bool { return p.TrayArrow }, func(p *core.PrefsData, v bool) { p.TrayArrow = v }))
 		g.frmWhen(func() bool { return !isText() }, "图标随涨跌着色", "开:图标按所选标的涨跌显示红 / 绿;关:跟随系统菜单栏的黑 / 白",
 			m.prefToggle("图标随涨跌着色", func(p core.PrefsData) bool { return p.TrayIconTint }, func(p *core.PrefsData, v bool) { p.TrayIconTint = v }))
@@ -290,6 +291,7 @@ func (m *Model) traySymbolPicker() {
 // trayPreviewState 菜单栏预览的内容快照(可比较,变化时才重建)。
 type trayPreviewState struct {
 	title string
+	segs  string // 分段文字的可比较形式(色调 + 文字),用来判断是否需要重建
 	tint  bool
 	trend data.Trend
 	has   bool
@@ -301,13 +303,18 @@ func (m *Model) trayPreview() {
 		m.PrefsSig.Get()
 		now := m.NowSig.Get() // 每秒推进,行情变化随之刷新
 		info := m.Tray(int(now.Unix() / 5))
-		return trayPreviewState{title: info.Title, tint: info.Tint, trend: info.Trend, has: info.HasQuote}
+		return trayPreviewState{title: info.Title, segs: brand.SegsKey(info.Segs), tint: info.Tint, trend: info.Trend, has: info.HasQuote}
 	}
 	ui.Row().Style(s.Background(colChip), s.Radius(7), s.PaddingX(10), s.Height(28), s.Align(s.Center), s.Justify(s.Center),
 		s.FontSize(12.5), tnum, s.MinWidth(96), s.NoShrink(true)).Children(func() {
 		ui.DynamicOn(state, func(st trayPreviewState) {
 			if st.title != "" {
-				ui.Text(st.title).Style(s.NoWrap(true))
+				// 与菜单栏一致:名称用文字色,箭头与行情按涨跌着色。
+				ui.Row().Style(s.Align(s.Center), s.FontWeight(s.Semibold)).Children(func() {
+					for _, sg := range brand.ParseSegsKey(st.segs) {
+						ui.Text(sg.Text).Style(s.NoWrap(true), s.TextColor(m.toneColor(sg.Tone)))
+					}
+				})
 				return
 			}
 			col := colT1
@@ -659,4 +666,19 @@ func (m *Model) secAbout() ui.Element {
 			})
 		})
 	})
+}
+
+// toneColor 菜单栏文字色调对应的界面颜色(设置里的预览用)。
+func (m *Model) toneColor(t brand.Tone) s.Color {
+	switch t {
+	case brand.ToneUp:
+		return m.trendColor(data.TrendUp)
+	case brand.ToneDown:
+		return m.trendColor(data.TrendDown)
+	case brand.ToneFlat:
+		return colT2
+	case brand.ToneWarn:
+		return colWarn
+	}
+	return colT1
 }

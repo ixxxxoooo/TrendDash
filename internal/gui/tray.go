@@ -4,19 +4,27 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode"
 
+	"github.com/ixxxxoooo/TrendDash/internal/brand"
 	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 )
 
 // TrayInfo 是菜单栏常驻项要显示的内容。
 //
-// 规则:文字与图标互斥——Title 非空时只显示文字(不带任何图标);
-// Title 为空时只显示品牌图标(可选按涨跌着色)。
+// 规则:文字与图标互斥——文字模式只显示文字(不带任何图标);
+// 仅图标模式只显示品牌图标(可选按涨跌着色)。
+//
+// 文字模式下标题要按涨跌着色(红 / 绿),而系统托盘标题是不能局部着色的纯文本,
+// 所以实际显示的是 Segs 渲染出的位图;Title 是同一内容的纯文本,
+// 用于系统字体缺失时的回退与测试。
 type TrayInfo struct {
-	// Title 文字模式下的菜单栏标题,如「上证指数 ▲ 3,120.45 +0.52%」;仅图标模式为空。
+	// Title 文字模式下的菜单栏标题纯文本,如「上证指数 ▲ 3,120.45 +0.52%」;仅图标模式为空。
 	Title string
+	// Segs 与 Title 同内容,按色调分段;仅图标模式为空。
+	Segs []brand.Seg
+	// MinWidth 轮播时池内最宽那一只的画布宽度(像素),切换时状态项宽度不变;非轮播为 0。
+	MinWidth int
 	// Trend 图标模式下着色依据标的的涨跌方向。
 	Trend data.Trend
 	// HasQuote 着色依据标的是否已有行情;false 时图标用中性色。
@@ -81,71 +89,24 @@ func (m *Model) Tray(rotate int) TrayInfo {
 	case core.TrayContentRotate:
 		shown = syms[rotate%len(syms)]
 	}
-	info.Title = m.trayTitle(shown, p)
-	if info.Stale {
-		info.Title += " " + staleMark
-	}
+	info.Segs = m.traySegs(shown, p, info.Stale)
+	info.Title = segsText(info.Segs)
 	if p.TrayContent == core.TrayContentRotate && len(syms) > 1 {
-		info.Title = m.padRotate(info.Title, syms, p, info.Stale)
+		// 轮播:画布统一撑到池内最宽那一只,切换时状态项宽度不变,不会把菜单栏里别的图标挤得抖动。
+		for _, sym := range syms {
+			info.MinWidth = max(info.MinWidth, brand.TextWidth(m.traySegs(sym, p, info.Stale)))
+		}
 	}
 	return info
 }
 
-// padRotate 轮播时把标题补到池内最宽那一只的宽度:否则每次切换状态项宽度跳变,
-// 会把菜单栏里其他图标挤得左右抖动。用 EN SPACE(约 0.5em)在末尾补齐,按字形宽度估算。
-func (m *Model) padRotate(title string, syms []data.Symbol, p core.PrefsData, stale bool) string {
-	widest := 0.0
-	for _, sym := range syms {
-		t := m.trayTitle(sym, p)
-		if stale {
-			t += " " + staleMark
-		}
-		widest = max(widest, titleWidth(t))
+// segsText 把分段文字拼回纯文本。
+func segsText(segs []brand.Seg) string {
+	var b strings.Builder
+	for _, sg := range segs {
+		b.WriteString(sg.Text)
 	}
-	return padTitle(title, widest)
-}
-
-// padTitle 在末尾补 EN SPACE,使估算宽度不小于 width(单位 em)。
-func padTitle(title string, width float64) string {
-	gap := width - titleWidth(title)
-	if gap < 0.25 {
-		return title
-	}
-	return title + strings.Repeat("\u2002", int(gap/0.5+0.5))
-}
-
-// titleWidth 估算菜单栏文字的宽度(em)。只用于补齐轮播宽度,不要求精确:
-// 汉字 1em,数字与字母约 0.6em,标点更窄,▲▼ 与 ⚠︎ 接近 0.8~1em。
-func titleWidth(s string) float64 {
-	w := 0.0
-	for _, r := range s {
-		switch {
-		case unicode.Is(unicode.Han, r) || r > 0x2FFF && r < 0xFF00:
-			w += 1.0
-		case r == '▲' || r == '▼':
-			w += 0.8
-		case r == '⚠':
-			w += 1.0
-		case r == '\uFE0E':
-		case unicode.IsDigit(r) || unicode.IsUpper(r):
-			w += 0.62
-		case unicode.IsLetter(r):
-			w += 0.56
-		case r == '.' || r == ',' || r == ':' || r == '-' || r == '–':
-			w += 0.3
-		case r == '%':
-			w += 0.85
-		case r == '+':
-			w += 0.6
-		case r == ' ':
-			w += 0.25
-		case r == '\u2002':
-			w += 0.5
-		default:
-			w += 0.6
-		}
-	}
-	return w
+	return b.String()
 }
 
 // traySymbol 「指定标的」模式要显示的那一只;设置里的值失效时取第一只。
@@ -182,22 +143,41 @@ func (m *Model) trayToolTip(syms []data.Symbol) string {
 	return strings.Join(lines, "\n")
 }
 
-// trayTitle 生成单只标的的菜单栏文字:`[名称] [▲▼] 信息`。
-func (m *Model) trayTitle(sym data.Symbol, p core.PrefsData) string {
+// traySegs 生成单只标的的菜单栏文字:`[名称] [▲▼] 信息 [⚠︎]`。
+// 名称用菜单栏文字色,箭头与行情按涨跌着色,过期标记用警示橙。
+func (m *Model) traySegs(sym data.Symbol, p core.PrefsData, stale bool) []brand.Seg {
 	q, ok := m.Store.Quote(sym)
-	parts := make([]string, 0, 4)
+	tone := brand.ToneFlat
+	if ok {
+		switch q.Trend() {
+		case data.TrendUp:
+			tone = brand.ToneUp
+		case data.TrendDown:
+			tone = brand.ToneDown
+		}
+	}
+	var segs []brand.Seg
+	add := func(text string, t brand.Tone) {
+		if len(segs) > 0 {
+			segs = append(segs, brand.Seg{Text: " ", Tone: brand.ToneNeutral})
+		}
+		segs = append(segs, brand.Seg{Text: text, Tone: t})
+	}
 	switch p.MenuBarLabel {
 	case core.LabelNone:
 	case core.LabelCode:
-		parts = append(parts, sym.DisplayCode())
+		add(sym.DisplayCode(), brand.ToneNeutral)
 	default:
-		parts = append(parts, m.SymbolName(sym.Full()))
+		add(m.SymbolName(sym.Full()), brand.ToneNeutral)
 	}
 	if p.TrayArrow && ok {
-		parts = append(parts, arrowOf(q.Trend()))
+		add(arrowOf(q.Trend()), tone)
 	}
-	parts = append(parts, trayMetricText(q, ok, p.TrayMetric))
-	return strings.Join(parts, " ")
+	add(trayMetricText(q, ok, p.TrayMetric), tone)
+	if stale {
+		add(staleMark, brand.ToneWarn)
+	}
+	return segs
 }
 
 // arrowOf 涨跌方向字符:文字无法着色,用符号表达方向(色盲友好)。

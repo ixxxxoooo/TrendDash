@@ -56,9 +56,12 @@ type App struct {
 	winMu sync.Mutex
 	wins  []*mygo.Window
 
-	pw     *power
-	dark   atomic.Bool
-	rotate atomic.Int32
+	pw   *power
+	dark atomic.Bool
+	// appearanceSrc 上次下发给系统的外观来源,没变化就不重复设置。
+	appearanceMu  sync.Mutex
+	appearanceSrc string
+	rotate        atomic.Int32
 
 	trayMu   sync.Mutex
 	lastTray trayStamp
@@ -175,8 +178,10 @@ func (a *App) start(headless bool) error {
 
 	m.Start()
 	m.Store.Subscribe(a.updateTray)
+	a.applyAppearance()
 	m.Prefs.Subscribe(func() {
 		a.updateTray()
+		a.applyAppearance()
 		a.onMain(a.applyFloating)
 	})
 	go a.tickLoop()
@@ -194,6 +199,26 @@ func (a *App) start(headless bool) error {
 		a.handleLaunchArgs()
 	})
 	return nil
+}
+
+// applyAppearance 把「外观」偏好同步给整个应用(NSApp.appearance)。
+// 界面内容由各窗口的主题决定,但原生外壳(标题栏、毛玻璃、Popover 箭头与边框、系统控件、
+// 右键菜单)只认应用级外观;不设置的话手动选浅色 / 深色时会出现「内容变了、外壳没变」的半切换。
+func (a *App) applyAppearance() {
+	src := mygo.ThemeSystem
+	switch a.m.Prefs.Get().Appearance {
+	case "light":
+		src = mygo.ThemeLight
+	case "dark":
+		src = mygo.ThemeDark
+	}
+	a.appearanceMu.Lock()
+	changed := a.appearanceSrc != string(src)
+	a.appearanceSrc = string(src)
+	a.appearanceMu.Unlock()
+	if changed {
+		mygo.Theme.SetSource(src)
+	}
 }
 
 // shutdown 退出前清理:停调度、销毁托盘、注销快捷键。

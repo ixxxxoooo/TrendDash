@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ixxxxoooo/TrendDash/internal/brand"
 	"github.com/ixxxxoooo/TrendDash/internal/core"
 	"github.com/ixxxxoooo/TrendDash/internal/data"
 )
@@ -14,20 +15,40 @@ func TestTrayInfo(t *testing.T) {
 	m := newTestModel(t)
 	name := func(full string) string { return m.SymbolName(full) }
 
-	// 默认:指定标的 + 名称 + 箭头 + 价格 + 涨跌幅;文字模式不显示图标(Tint 恒为假)。
+	// 默认:指定标的,只显示「价格 涨跌幅」(不带名称、不带箭头),按涨跌着色;
+	// 文字模式不显示图标(Tint 恒为假)。
 	info := m.Tray(0)
 	first := m.Prefs.Get().Pinned[0]
-	if info.Title == "" || info.Tint {
+	if info.Title == "" || info.Tint || len(info.Segs) == 0 {
 		t.Fatalf("默认应是文字模式: %+v", info)
 	}
-	if !strings.Contains(info.Title, "%") || !strings.HasPrefix(info.Title, name(first)+" ") {
-		t.Errorf("标题应以名称开头并含涨跌幅: %q", info.Title)
+	if !strings.Contains(info.Title, "%") || strings.Contains(info.Title, name(first)) || strings.ContainsAny(info.Title, "▲▼–") {
+		t.Errorf("默认应只有价格与涨跌幅: %q", info.Title)
 	}
-	if !strings.ContainsAny(info.Title, "▲▼–") {
-		t.Errorf("默认应带涨跌箭头: %q", info.Title)
+	if segsText(info.Segs) != info.Title {
+		t.Errorf("分段拼回应等于 Title: %q / %q", segsText(info.Segs), info.Title)
+	}
+	wantTone := map[data.Trend]brand.Tone{data.TrendUp: brand.ToneUp, data.TrendDown: brand.ToneDown, data.TrendFlat: brand.ToneFlat}
+	sh := data.Symbol{Market: data.MarketSH, Code: "000001"}
+	if q, ok := m.Store.Quote(sh); ok {
+		for _, sg := range info.Segs {
+			if sg.Text != " " && sg.Tone != wantTone[q.Trend()] {
+				t.Errorf("行情文字应按涨跌着色: %+v", sg)
+			}
+		}
 	}
 	if info.ToolTip == "" {
 		t.Error("悬停提示不应为空")
+	}
+
+	// 打开名称与箭头:名称用菜单栏文字色,箭头与行情着色。
+	m.UpdatePrefs(func(p *core.PrefsData) { p.MenuBarLabel = core.LabelName; p.TrayArrow = true })
+	info = m.Tray(0)
+	if !strings.HasPrefix(info.Title, name(first)+" ") || !strings.ContainsAny(info.Title, "▲▼–") {
+		t.Errorf("应以名称开头并带箭头: %q", info.Title)
+	}
+	if info.Segs[0].Tone != brand.ToneNeutral {
+		t.Errorf("名称应是中性色: %+v", info.Segs[0])
 	}
 
 	// 名称标识:代码 / 不显示。
@@ -165,33 +186,34 @@ func TestTrayStale(t *testing.T) {
 	}
 }
 
-// 轮播时每一只的标题补到同一估算宽度,切换时状态项不抖动;非轮播不补。
+// 轮播时画布统一撑到池内最宽那一只,切换时状态项宽度不变;非轮播不撑宽。
 func TestTrayRotateWidthStable(t *testing.T) {
 	m := newTestModel(t)
 	m.UpdatePrefs(func(p *core.PrefsData) {
 		p.Pinned = []string{"sh000001", "sz399001", "sh600519"}
 		p.TrayContent = core.TrayContentRotate
+		p.MenuBarLabel = core.LabelName
 	})
-	var widths []float64
-	for i := range 3 {
-		widths = append(widths, titleWidth(m.Tray(i).Title))
+	if !brand.FontsAvailable() {
+		t.Skip("系统字体不可用")
 	}
-	for _, w := range widths {
-		if d := w - widths[0]; d > 0.5 || d < -0.5 {
-			t.Fatalf("轮播标题宽度应基本一致(±0.5em): %v", widths)
+	first := m.Tray(0).MinWidth
+	if first == 0 {
+		t.Fatal("轮播应给出统一画布宽度")
+	}
+	widest := 0
+	for i := range 3 {
+		info := m.Tray(i)
+		if info.MinWidth != first {
+			t.Fatalf("各只的统一宽度应一致: %d vs %d", info.MinWidth, first)
 		}
+		widest = max(widest, brand.TextWidth(info.Segs))
+	}
+	if first != widest {
+		t.Errorf("统一宽度应等于最宽一只: %d vs %d", first, widest)
 	}
 	m.UpdatePrefs(func(p *core.PrefsData) { p.TrayContent = core.TrayContentSymbol; p.TraySymbol = "sh000001" })
-	if got := m.Tray(0).Title; strings.HasSuffix(got, "\u2002") {
-		t.Errorf("指定标的不应补空格: %q", got)
-	}
-}
-
-func TestPadTitle(t *testing.T) {
-	if got := padTitle("abc", 0.5); got != "abc" {
-		t.Errorf("已够宽不应补: %q", got)
-	}
-	if got := padTitle("上证指数", 6); !strings.HasSuffix(got, "\u2002\u2002\u2002\u2002") {
-		t.Errorf("应补约 4 个 EN SPACE: %q", got)
+	if got := m.Tray(0).MinWidth; got != 0 {
+		t.Errorf("指定标的不应撑宽: %d", got)
 	}
 }

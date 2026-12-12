@@ -11,7 +11,7 @@
   function topHtml() {
     const s = ST();
     const seg = (k, opts) => `<span class="seg">${opts.map(([v, t]) => `<button class="${TD.get(k) === v ? 'on' : ''}" data-act="set" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</span>`;
-    return `<span class="grp">外观 ${seg('theme', [['light', '浅色'], ['dark', '深色']])}</span>
+    return `<span class="grp">外观 ${seg('theme', [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']])}</span>
       <span class="grp">涨跌 ${seg('redUp', [['true', '红涨绿跌'], ['false', '绿涨红跌']].map(([v, t]) => [v === 'true', t]))}</span>
       <span class="grp">摸鱼 ${seg('stealth', [[false, '关'], [true, '开']])}</span>
       <span class="grp">行情模拟 ${seg('live', [[true, '运行'], [false, '暂停']])}</span>

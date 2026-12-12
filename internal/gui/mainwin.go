@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -174,15 +175,15 @@ func (m *Model) gearButton(st *mainState) {
 	}).OnClick(func() { m.Settings.Update(func(b bool) bool { return !b }) }).Style(
 		s.Position(s.Absolute), s.Left(10), s.Bottom(8), s.Width(30), s.Height(30), s.Radius(15),
 		s.Align(s.Center), s.Justify(s.Center),
-		s.Background(colWin), s.BorderWidth(.5), s.BorderColor(colSep),
 		s.TextColor(func() s.Color {
 			if m.Settings.Get() {
 				return colAccent
 			}
 			return colT1
 		}),
-		s.Hover(s.Background(colHover)), s.Cursor(s.CursorPointer),
-	).Children(func() {
+		fadeColors, s.Cursor(s.CursorPointer),
+		// Liquid Glass:透出下面滚动的列表,边缘折射,按下时微微胀大、悬停时点亮边缘(原型 .ibtn.glass)。
+	).Material(glass.Glass{Interactive: true}).Children(func() {
 		ui.Icon(icon("gear")).Style(s.Width(14), s.Height(14))
 		ui.Show(hasUpdate, func() {
 			ui.Box().Style(s.Position(s.Absolute), s.Top(2), s.Right(2), s.Width(8), s.Height(8), s.Radius(4), s.Background(colDanger))
@@ -275,7 +276,7 @@ func (m *Model) sideRow(c *ui.Context, st *mainState, g core.WatchGroup, idx int
 		m.Sel.Set(full)
 	}).Style(
 		s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.PaddingX(8), s.PaddingY(4), s.Radius(6), s.Position(s.Relative),
-		s.Hover(s.Background(colHover)),
+		fadeColors, s.Hover(s.Background(colHover)),
 		s.When(selected, s.Background(colSel)),
 		s.When(func() bool { return selected() && active.Get() }, s.Background(colAccent)),
 		s.Cursor(s.CursorDefault),
