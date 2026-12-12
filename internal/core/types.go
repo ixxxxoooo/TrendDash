@@ -74,4 +74,6 @@ const (
 	ReasonTimer
 	ReasonManual
 	ReasonWake
+	// ReasonForce 用户点「刷新」:不受节流限制,并且在途刷新结束后再来一次(保证拿到点击之后的新数据)。
+	ReasonForce
 )

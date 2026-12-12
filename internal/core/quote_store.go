@@ -76,6 +76,7 @@ type QuoteStore struct {
 	minuteWatches map[data.Symbol]*minuteWatch
 	klineWatches  map[string]*klineWatch
 	klineSession  map[string]data.KLineSeries
+	klineSessAt   map[string]time.Time // 会话缓存的写入时间(分钟 K 在有效期内直接复用,不重复请求)
 	archive       KLineArchive
 	archiveOK     func(data.Symbol) bool
 }
@@ -104,6 +105,7 @@ func NewQuoteStore(router data.Router, clock TradingClock, power PowerState, sym
 		minuteWatches:  make(map[data.Symbol]*minuteWatch),
 		klineWatches:   make(map[string]*klineWatch),
 		klineSession:   make(map[string]data.KLineSeries),
+		klineSessAt:    make(map[string]time.Time),
 		health:         HealthOffline,
 		intervalLabel:  "—",
 	}
@@ -194,6 +196,10 @@ func (s *QuoteStore) Refresh(ctx context.Context, reason RefreshReason) {
 		select {
 		case <-ch:
 		case <-ctx.Done():
+			return
+		}
+		if reason == ReasonForce { // 用户主动刷新:等在途那次结束后,再取一次最新的
+			s.Refresh(ctx, reason)
 		}
 		return
 	}
@@ -436,6 +442,50 @@ type KLineArchive interface {
 	Merge(sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust, fresh data.KLineSeries) (data.KLineSeries, error)
 }
 
+// Invalidate 丢弃某个标的的 K 线会话缓存与分时缓存,下次进入详情或点「刷新」时重新请求
+// (本地已落盘的历史不受影响,只会增量更新)。
+func (s *QuoteStore) Invalidate(sym data.Symbol) {
+	prefix := sym.Full() + "#"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k := range s.klineSessAt {
+		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
+			delete(s.klineSessAt, k)
+			delete(s.klineSession, k)
+		}
+	}
+	delete(s.minuteCache, sym)
+}
+
+// klineLocalReader 归档可选实现:只读本地已存的 K 线(不发网络请求),用于点击切换周期时先秒出已有数据。
+type klineLocalReader interface {
+	Local(sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust) (data.KLineSeries, bool)
+}
+
+// LocalKLine 读取本地已存的日 / 周 / 月 K(归档里查过一次就存着,不必每次重新请求)。
+func (s *QuoteStore) LocalKLine(sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust) (data.KLineSeries, bool) {
+	if period.IsMinute() {
+		return data.KLineSeries{}, false
+	}
+	s.mu.Lock()
+	arc := s.archive
+	s.mu.Unlock()
+	if lr, ok := arc.(klineLocalReader); ok {
+		if ser, ok := lr.Local(sym, period, adj); ok && len(ser.Bars) > 0 {
+			return ser, true
+		}
+	}
+	return data.KLineSeries{}, false
+}
+
+// minuteKLineTTL 分钟 K 线会话缓存有效期:交易中 15 秒,其余时间 30 分钟(收盘后数据不再变化)。
+func (s *QuoteStore) minuteKLineTTL(sym data.Symbol) time.Duration {
+	if s.IsActivelyTrading(sym) {
+		return 15 * time.Second
+	}
+	return 30 * time.Minute
+}
+
 // SetArchive 注入全历史归档;eligible 判断标的是否由归档直接提供(A 股个股 / ETF / 指数)。
 func (s *QuoteStore) SetArchive(a KLineArchive, eligible func(data.Symbol) bool) {
 	s.mu.Lock()
@@ -615,12 +665,23 @@ func (s *QuoteStore) runKLineWatch(ctx context.Context, sym data.Symbol, period 
 	cacheKey := sym.Full() + "#" + string(period) + "#" + string(adj)
 	state := KLineState{}
 	s.mu.Lock()
-	if v, ok := s.klineSession[cacheKey]; ok {
-		cp := v
+	sess, hasSess := s.klineSession[cacheKey]
+	sessAt := s.klineSessAt[cacheKey]
+	s.mu.Unlock()
+	if hasSess {
+		cp := sess
+		state.Series = &cp
+	} else if ser, ok := s.LocalKLine(sym, period, adj); ok {
+		// 本地已经存过的历史(日 / 周 / 月):先把它显示出来,再在后台增量刷新,点击不用等网络。
+		cp := ser
 		state.Series = &cp
 	}
-	s.mu.Unlock()
 	state.Loading = state.Series == nil
+	if state.Series != nil {
+		onUpdate(state) // 立即显示已有数据,不等第一次网络请求
+	}
+	// 分钟 K 在有效期内的会话缓存视为新鲜:不重复请求。
+	fresh := hasSess && period.IsMinute() && s.now().Sub(sessAt) < s.minuteKLineTTL(sym)
 	failures := 0
 	for {
 		select {
@@ -629,13 +690,18 @@ func (s *QuoteStore) runKLineWatch(ctx context.Context, sym data.Symbol, period 
 		default:
 		}
 		gotFresh := true
-		if !s.power.Suspended() {
+		changed := state.Loading
+		if !s.power.Suspended() && !fresh {
 			series, err := s.KLine(data.WithKLineAdjust(ctx, adj), sym, period)
 			if err == nil {
 				s.mu.Lock()
 				s.klineSession[cacheKey] = series
+				s.klineSessAt[cacheKey] = s.now()
 				s.mu.Unlock()
 				cp := series
+				if state.Series == nil || !sameKLine(*state.Series, cp) || state.Failed {
+					changed = true
+				}
 				state.Series = &cp
 				state.Failed = false
 				failures = 0
@@ -644,11 +710,15 @@ func (s *QuoteStore) runKLineWatch(ctx context.Context, sym data.Symbol, period 
 				failures++
 				if state.Series == nil {
 					state.Failed = true
+					changed = true
 				}
 			}
 		}
+		fresh = false
 		state.Loading = false
-		onUpdate(state)
+		if changed || state.Series == nil {
+			onUpdate(state) // 数据没变化就不通知界面,避免白白重算指标和重绘图表
+		}
 		if !gotFresh {
 			backoff := time.Duration(min(1<<min(failures, 4), 20)) * time.Second
 			_ = s.sleepCtx(ctx, backoff)
@@ -662,6 +732,18 @@ func (s *QuoteStore) runKLineWatch(ctx context.Context, sym data.Symbol, period 
 		}
 		_ = s.sleepCtx(ctx, tradingInterval)
 	}
+}
+
+// sameKLine 两份 K 线是否一样(根数、首尾两根完全相同即视为没变化)。
+func sameKLine(a, b data.KLineSeries) bool {
+	if len(a.Bars) != len(b.Bars) || a.Source != b.Source || a.Adjust != b.Adjust || a.Period != b.Period {
+		return false
+	}
+	n := len(a.Bars)
+	if n == 0 {
+		return true
+	}
+	return a.Bars[0] == b.Bars[0] && a.Bars[n-1] == b.Bars[n-1] && a.Bars[n/2] == b.Bars[n/2]
 }
 
 func min(a, b int) int {

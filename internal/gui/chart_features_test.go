@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -14,7 +13,7 @@ func TestFiveDayAndHistBadgeShots(t *testing.T) {
 	}
 	settle(tt)
 	saveShot(t, tt, "chart-five-day")
-	if err := tt.Click("日K"); err != nil {
+	if err := tt.Click("日"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -27,17 +26,24 @@ func TestFiveDayAndHistBadgeShots(t *testing.T) {
 	saveShot(t, tt, "chart-kline-tip")
 }
 
-// 「5日K」= 最近 5 个交易日的 30 分钟 K 线(约 40 根),不是 5 日分时,也不是 5 根日 K。
-func TestFiveDayKIsThirtyMinuteBars(t *testing.T) {
+// 图表模式条:分时、日、周、月、5日、5分、15分、30分、60分,不再有「5日K」。
+func TestChartModeOrder(t *testing.T) {
 	_, tt := newMainTester(t)
-	if err := tt.Click("5日K"); err != nil {
-		t.Fatal(err)
+	want := []string{"分时", "日", "周", "月", "5日", "5分", "15分", "30分", "60分"}
+	last := float32(-1)
+	for _, w := range want {
+		r, ok := tt.Find(w)
+		if !ok {
+			t.Fatalf("缺少图表模式 %q", w)
+		}
+		if r.X <= last {
+			t.Errorf("模式 %q 顺序不对(x=%.1f 应在 %.1f 之后)", w, r.X, last)
+		}
+		last = r.X
 	}
-	settle(tt)
-	saveShot(t, tt, "chart-five-day-k")
-	text := strings.Join(tt.Texts(), "|")
-	if !strings.Contains(text, " · 40/") { // 区间文字形如「… · 40/600」,表示一屏 40 根
-		t.Errorf("5日K 一屏应为 40 根 30 分钟 K 线,文本: %q", text)
+	for _, gone := range []string{"5日K", "日K", "周K", "月K"} {
+		if tt.HasText(gone) {
+			t.Errorf("不应再出现 %q", gone)
+		}
 	}
-	checkClean(t, tt)
 }

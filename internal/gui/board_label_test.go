@@ -22,3 +22,13 @@ func TestBoardByCode(t *testing.T) {
 		}
 	}
 }
+
+// 徽章文字:主板不显示,科创「科」、创业「创」、北交所「北」。
+func TestBoardBadgeText(t *testing.T) {
+	cases := map[string]string{"600519": "", "000001": "", "300750": "创", "688262": "科", "832000": "北", "920001": "北"}
+	for code, want := range cases {
+		if _, got, _ := boardByCode(code); got != want {
+			t.Errorf("%s 徽章应为 %q,实际 %q", code, want, got)
+		}
+	}
+}

@@ -44,7 +44,7 @@ func TestKlineTipLines(t *testing.T) {
 
 func TestKlineHoverOverlayGUI(t *testing.T) {
 	_, tt := newMainTester(t)
-	if err := tt.Click("日K"); err != nil {
+	if err := tt.Click("日"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)

@@ -197,15 +197,13 @@ func (m *Model) matchOutside(key string) int {
 func (m *Model) pickSymbol(full string) {
 	m.View.Set(ViewList)
 	m.Settings.Set(false)
+	// 先登记「最近查看」再切换选中项:选中项校验以自选 + 最近查看为准,顺序反了会被当成无效选择而回退。
+	if full != "" {
+		if cur := m.Prefs.Get().Recent; len(cur) == 0 || cur[0] != full {
+			m.UpdatePrefs(func(p *core.PrefsData) { p.Recent = core.PushRecent(p.Recent, full) })
+		}
+	}
 	m.Sel.Set(full)
-	if full == "" {
-		return
-	}
-	cur := m.Prefs.Get().Recent
-	if len(cur) > 0 && cur[0] == full {
-		return
-	}
-	m.UpdatePrefs(func(p *core.PrefsData) { p.Recent = core.PushRecent(p.Recent, full) })
 }
 
 // shortCatName 窄轨道上的分类简称:纯 ASCII 取前 3 个字符,否则取前 2 个汉字。

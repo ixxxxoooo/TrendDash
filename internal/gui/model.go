@@ -159,6 +159,10 @@ type Model struct {
 	boardActive atomic.Bool
 	// detailEnv 打开着的个股详情数量:详情底部的大盘环境 / 全球联动需要额外的指数行情。
 	detailEnv atomic.Int32
+	// detailSyms 打开着详情的标的(计数):即使不在自选里(从看板 / 龙虎榜 / 搜索点进来),
+	// 也要把它的行情一并取回,否则详情只有名称、没有现价和涨跌幅。
+	detailSymMu sync.Mutex
+	detailSyms  map[string]int
 	// idxDaily 看板「两市成交」用的指数日 K(只在看板刷新协程里访问)。
 	idxDaily     *indexDailyReader
 	idxDailyOnce sync.Once
@@ -427,6 +431,13 @@ func (m *Model) allSymbols() []data.Symbol {
 			add(sym)
 		}
 	}
+	m.detailSymMu.Lock()
+	for full := range m.detailSyms {
+		if sym, ok := data.ParseSymbol(full); ok {
+			add(sym)
+		}
+	}
+	m.detailSymMu.Unlock()
 	if m.detailEnv.Load() > 0 {
 		for _, full := range detailEnvSymbols() {
 			if sym, ok := data.ParseSymbol(full); ok {

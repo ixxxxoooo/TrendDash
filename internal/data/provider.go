@@ -19,7 +19,7 @@ const (
 )
 
 // AllProviders 当前启用的数据源(默认优先级顺序)。
-var AllProviders = []ProviderID{ProviderTencent, ProviderSina, ProviderYahoo, ProviderTradingView}
+var AllProviders = []ProviderID{ProviderTencent, ProviderSina, ProviderThs, ProviderYahoo, ProviderTradingView}
 
 // DisplayName 界面展示名。
 func (p ProviderID) DisplayName() string {
@@ -34,6 +34,8 @@ func (p ProviderID) DisplayName() string {
 		return "雅虎"
 	case ProviderTradingView:
 		return "TradingView"
+	case ProviderThs:
+		return "同花顺"
 	}
 	return string(p)
 }

@@ -185,3 +185,21 @@ func Test全部失败(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 第一个数据源只返回了部分 A 股时,缺失的标的要换源补齐(否则那只股票永远没有涨跌幅)。
+func TestA股部分缺失换源补齐(t *testing.T) {
+	log := &callLog{}
+	tx := &futuresMock{id: ProviderTencent, serves: map[string]bool{"600519": true}, log: log}
+	sina := &futuresMock{id: ProviderSina, serves: map[string]bool{"600519": true, "000001": true}, log: log}
+	r := NewRouter([]Provider{tx, sina}, DefaultRouterConfig(), time.Now)
+	res, err := r.Quotes(context.Background(), []Symbol{mustSym(t, "sh600519"), mustSym(t, "sz000001")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Value) != 2 {
+		t.Fatalf("应补齐为 2 只,实际 %d: %+v", len(res.Value), res.Value)
+	}
+	if log.count(ProviderSina) != 1 {
+		t.Fatalf("缺的那只应只向新浪补查一次,实际 %d", log.count(ProviderSina))
+	}
+}

@@ -129,7 +129,7 @@
      ====================================================== */
   TD.boardByCode = (c) => { if (/^(688|689)/.test(c)) return ['科创板', 'kc', '科创']; if (/^(300|301|302)/.test(c)) return ['创业板', 'cy', '创业']; if (/^(8|4|920)/.test(c)) return ['北交所', 'bj', '北交']; if (/^60/.test(c)) return ['沪主板', 'zb', '主板']; return ['深主板', 'zb', '主板']; };
   TD.boardOf = (id) => { const s = SY(id); return s && s.kind === 'stock' ? TD.boardByCode(s.code) : null; };
-  const chipOf = (b, big) => (big ? `<span class="bchip ${b[1]}" title="${b[0]}">${b[0]}</span>` : `<span class="bchip mini ${b[1]}" title="${b[0]}">${b[2]}</span>`);
+  const chipOf = (b) => (b[1] === 'zb' ? '' : `<span class="bchip mini ${b[1]}" title="${b[0]}">${{ kc: '科', cy: '创', bj: '北' }[b[1]]}</span>`); // 主板不显示;科 / 创 / 北 作为名称后的小徽章
   TD.boardChip = (id, big) => { const b = TD.boardOf(id); return b ? chipOf(b, big) : ''; };
   TD.boardChipCode = (code) => chipOf(TD.boardByCode(code), false);
   TD.rowTags = (id) => { const n = P().tagShow; if (!n) return ''; const s = SY(id); if (s.kind !== 'stock' && s.kind !== 'etf') return ''; const ts = TD.tagsOf(id).filter((t) => t.rule !== 'trend').slice(0, n); return ts.map((t) => `<span class="mtg ${t.tone}">${t.label.replace(/\(.*\)/, '')}</span>`).join(''); };
@@ -326,7 +326,7 @@
     enter: reset({ sel: 'sh600519', chartMode: 'kline_day', viewState: 'normal' }),
     render() {
       const st = ST();
-      return ctl([lab('图表'), TD.seg('chartMode', [['minute', '分时'], ['k_m30', '5日 / 30分'], ['kline_day', '日K'], ['kline_week', '周K'], ['kline_month', '月K']]), lab('历史数据状态'), TD.seg('histMode', [['ok', '已完整'], ['syncing', '首次补全中'], ['partial', '部分失败'], ['fail', '首页也失败']]), lab('竞价区段'), TD.sw('prefs.kAuction')]) +
+      return ctl([lab('图表'), TD.seg('chartMode', [['minute', '分时'], ['kline_day', '日'], ['kline_week', '周'], ['kline_month', '月'], ['minute5', '5日'], ['k_m30', '30分']]), lab('历史数据状态'), TD.seg('histMode', [['ok', '已完整'], ['syncing', '首次补全中'], ['partial', '部分失败'], ['fail', '首页也失败']]), lab('竞价区段'), TD.sw('prefs.kAuction')]) +
         ctl([lab('标的'), `<div class="seg">${[['sh600519', '贵州茅台'], ['sz300750', '宁德时代'], ['sh588170', 'ETF'], ['sh000001', '上证指数']].map(([i, t]) => `<button class="${st.sel === i ? 'on' : ''}" data-act="set" data-k="sel" data-v="${i}">${t}</button>`).join('')}</div>`, `<span class="hint">鼠标在 K 线上移动看悬浮窗;拖动 / 触控板横滑往前翻;右上「全部」一屏看完 21 年;「竞价」开关控制分时左侧灰色区段</span>`]) + win(900) +
         sec('一、悬浮窗里有什么', '', tbl(['区块', '内容', '说明'], [
           ['标题', '日期 + 星期 + 周期(日K / 周K / 月K / 5分K…)', '周 K、月 K 显示该周 / 月最后一个交易日'],

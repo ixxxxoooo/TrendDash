@@ -680,3 +680,8 @@ i.nw-w { font-style: normal; font-size: 9.5px; padding: 0 5px; border-radius: 4p
 .panel.dx .tier, .panel.dx .envrow { min-height: 26px; }
 .lm-r.th > span:first-child, .lh-r.th > span:first-child, .lh-r.th > span:last-child { text-align: left; }
 .lh-r .nm .l1 { display: flex; align-items: center; } .lh-r .nm .l1 i.nw-w { margin-left: 6px; }
+
+/* 本轮修订(二):列表行代码独立一列;行情失败提示条 */
+.srow .cd { width: 54px; flex: none; text-align: left; font-variant-numeric: tabular-nums; }
+.srow .bchip.mini { margin-left: 0; flex: none; }
+.qfail { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: rgba(255,149,0,.14); color: #b86200; font-size: 12px; } .qfail span { flex: 1; }

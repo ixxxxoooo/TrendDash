@@ -126,3 +126,44 @@ func TestDetailIndexNoStockFlow(t *testing.T) {
 		t.Errorf("指数详情底部应显示全球联动: %q", joined)
 	}
 }
+
+// 从看板 / 龙虎榜等地方点进来的、不在自选里的标的,也必须被纳入行情刷新,
+// 否则详情只有名称、没有现价和涨跌幅(「只显示了一个,涨跌幅都没有」的根因)。
+func TestDetailOffWatchlistSymbolGetsQuoteRequest(t *testing.T) {
+	m, tt := newMainTester(t)
+	const full = "sz002594" // 不在默认自选里
+	for _, sym := range m.allSymbols() {
+		if sym.Full() == full {
+			t.Skip("测试数据的自选里已有该标的")
+		}
+	}
+	m.pickSymbol(full) // 与真实点击路径一致:同时加入「最近查看」
+	settle(tt)
+	found := false
+	for _, sym := range m.allSymbols() {
+		if sym.Full() == full {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("打开详情的标的应被纳入行情刷新列表 sel=%q syms=%v all=%v", m.Sel.Peek(), m.detailSyms, m.allSymbols())
+	}
+	// 没有行情时给出提示条,而不是一片「--」。
+	if !tt.HasText("正在获取行情…") && !tt.HasText("行情暂未获取到(数据源无响应或不支持该标的),可点右侧重试") {
+		t.Errorf("没有行情时应显示提示条,全文: %q", tt.Texts())
+	}
+	saveShot(t, tt, "detail-quote-fail")
+	if _, ok := tt.Find("重试"); ok {
+		tt.Click("重试")
+		settle(tt)
+	}
+	// 切走后登记应被注销。
+	m.Sel.Set("sh600519")
+	settle(tt)
+	for _, sym := range m.allSymbols() {
+		if sym.Full() == full {
+			t.Error("离开详情后不应继续刷新该标的")
+		}
+	}
+	checkClean(t, tt)
+}

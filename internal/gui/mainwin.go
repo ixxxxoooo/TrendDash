@@ -289,6 +289,8 @@ func (m *Model) sideFooter() {
 		ui.Text(func() string {
 			return fmt.Sprintf("%d 个标的 · %d 个分类", total.Get(), len(m.GroupsSig.Get()))
 		}).Style(s.FontSize(11), s.TextColor(colT2), tnum, s.SingleLine(true))
+		ui.Spacer()
+		iconBtn("refresh", "刷新全部行情", func() bool { return m.StatusSig.Get().Refreshing }, m.ForceRefresh)
 	})
 }
 
@@ -338,6 +340,9 @@ func (m *Model) groupHeader(c *ui.Context, st *mainState, g core.WatchGroup) {
 }
 
 // listRow 标的列表行:名称 + 代码,右侧现价与涨跌幅;选中为强调色底白字。
+// listCodeW 列表行里「代码」独立一列的宽度。
+const listCodeW = 54
+
 func (m *Model) listRow(c *ui.Context, st *mainState, itemID string, canDrag bool, active ui.Reader[bool]) {
 	it, _, _, ok := m.itemByID(itemID)
 	if !ok {
@@ -380,9 +385,11 @@ func (m *Model) listRow(c *ui.Context, st *mainState, itemID string, canDrag boo
 		row = row.DragFrom(func() any { return dragItem{ID: it.ID} })
 	}
 	row.Children(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Start)).Children(func() {
+		// 三列:名称(+板块徽章 / 图钉 / 提醒 / 技术标签)| 代码(独立一列)| 现价与涨跌幅。
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Start), s.Gap(1)).Children(func() {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MaxWidth(s.Fill)).Children(func() {
 				ui.Text(it.Name).Style(s.FontSize(13), s.SingleLine(true), s.TextColor(fgSel(func() s.Color { return colT1 })))
+				boardChipFor(it.Symbol, true)
 				ui.Show(pinned, func() {
 					ui.Icon(icon("pin")).Style(s.Width(9), s.Height(9), s.Opacity(.8),
 						s.TextColor(fgSel(func() s.Color { return colT2 })))
@@ -391,13 +398,11 @@ func (m *Model) listRow(c *ui.Context, st *mainState, itemID string, canDrag boo
 					ui.Icon(icon("bell")).Style(s.Width(9), s.Height(9), s.Opacity(.9),
 						s.TextColor(fgSel(func() s.Color { return colWarn })))
 				})
-				m.listRowTag(it.Symbol)
 			})
-			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-				ui.Text(it.Symbol.DisplayCode()).Style(s.FontSize(10.5), tnum, s.TextColor(fgSel(func() s.Color { return colT2 })))
-				boardChipFor(it.Symbol, true)
-			})
+			m.listRowTag(it.Symbol)
 		})
+		ui.Text(it.Symbol.DisplayCode()).Style(s.Width(listCodeW), s.NoShrink(true), s.FontSize(10.5), tnum, s.SingleLine(true),
+			s.TextColor(fgSel(func() s.Color { return colT2 })))
 		ui.Column().Style(s.Align(s.End), s.NoShrink(true)).Children(func() {
 			ui.Text(m.quoteText(q, fPrice)).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.LineHeight(1.25), tnum,
 				s.TextColor(fgSel(m.quoteColorOr(q, fPrice, colT1))))

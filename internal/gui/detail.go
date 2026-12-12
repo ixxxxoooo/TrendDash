@@ -24,22 +24,15 @@ import (
 const (
 	modeMinute  = "minute"
 	modeMinute5 = "minute5"
-	modeKline5d = "kline_5d"
 	modeDay     = "day"
 	modeWeek    = "week"
 	modeMonth   = "month"
 )
 
-// kline5dBars 「5日K」一屏的 30 分钟 K 线根数:5 个交易日 × 每日 8 根。
-const kline5dBars = 40
-
 func modePeriod(mode string) (data.KLinePeriod, bool) {
 	switch mode {
 	case string(data.PeriodM5), string(data.PeriodM15), string(data.PeriodM30), string(data.PeriodM60):
 		return data.KLinePeriod(mode), true
-	case modeKline5d:
-		// 5日K = 最近 5 个交易日的 30 分钟 K 线(约 40 根),与原型一致;不是 5 日分时。
-		return data.PeriodM30, true
 	case modeMinute5:
 		return "", false
 	case modeDay:
@@ -108,7 +101,7 @@ func (m *Model) detailView(c *ui.Context, full string) {
 			stopKline()
 		}
 		klineSt.Set(core.KLineState{Loading: true})
-		stopKline = m.Store.WatchKLine(sym, p, adj, 10*time.Second, func(st core.KLineState) {
+		stopKline = m.Store.WatchKLine(sym, p, adj, klineRefreshEvery(p), func(st core.KLineState) {
 			m.post(func() { klineSt.Set(st) })
 		})
 	}
@@ -144,13 +137,7 @@ func (m *Model) detailView(c *ui.Context, full string) {
 		hoverBar.Set(-1)
 	})
 	// 换周期(分时 / 日K / 周K / 月K)时视图回到默认的最新一屏。
-	ui.Watch(mode.Get, func(md, _ string) {
-		if md == modeKline5d { // 5日K:一屏正好 5 个交易日 × 8 根 30 分钟 K 线
-			view.Set(defaultKLineView(kline5dBars))
-			return
-		}
-		view.Set(defaultKLineView(data.KLineVisibleCount))
-	})
+	ui.Watch(mode.Get, func(_, _ string) { view.Set(defaultKLineView(data.KLineVisibleCount)) })
 	cancelHist := m.watchHistInfo(sym, histSt)
 	flowSt := ui.NewSignal(loadLoading)
 	flowData := ui.NewSignalFunc(market.StockFlow{}, func(a, b market.StockFlow) bool { return reflect.DeepEqual(a, b) })
@@ -158,9 +145,15 @@ func (m *Model) detailView(c *ui.Context, full string) {
 	breadthSig := ui.NewSignalFunc(breadthVM{st: loadLoading}, func(a, b breadthVM) bool { return reflect.DeepEqual(a, b) })
 	panelCtx, panelCancel := context.WithCancel(context.Background())
 	m.detailEnv.Add(1)
+	m.trackDetailSym(full, +1)
 	m.Sched.Reschedule()
+	// 详情标的还没有行情(不在自选里 / 上一轮取失败)时,立刻补取一次。
+	if _, has := m.Store.Quote(sym); !has {
+		m.ForceRefresh()
+	}
 	ui.OnCleanup(func() {
 		m.detailEnv.Add(-1)
+		m.trackDetailSym(full, -1)
 		cancelHist()
 		panelCancel()
 		m.stopStockTags(sym)
@@ -240,7 +233,15 @@ func (m *Model) detailView(c *ui.Context, full string) {
 
 	nav := m.newKLineNav(klineSt, view, func() bool { _, isK := modePeriod(mode.Get()); return isK })
 	flash := m.tickFlash(q)
-	m.detailHeader(c, sym, q)
+	// 刷新:强制重取行情,并让分时 / K 线 / 资金流向重新加载。
+	refreshAll := func() {
+		m.Store.Invalidate(sym)
+		m.ForceRefresh()
+		retry.Update(func(n int) int { return n + 1 })
+		flowRetry.Update(func(n int) int { return n + 1 })
+	}
+	m.detailHeader(c, sym, q, refreshAll)
+	m.quoteFailBanner(q, refreshAll)
 	m.detailPriceRow(sym, q, flash)
 	m.detailStats(sym, q)
 	ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Start)).Children(func() {
@@ -273,7 +274,7 @@ func emptyDetail() {
 }
 
 // detailHeader 名称、市场代码、板块标签,右侧两个开关按钮(固定到菜单栏 / 加入悬浮窗)。
-func (m *Model) detailHeader(c *ui.Context, sym data.Symbol, q *ui.Signal[QuoteVM]) {
+func (m *Model) detailHeader(c *ui.Context, sym data.Symbol, q *ui.Signal[QuoteVM], onRefresh func()) {
 	full := sym.Full()
 	pinned := func() bool { return contains(m.PrefsSig.Get().Pinned, full) }
 	floating := func() bool { return contains(m.PrefsSig.Get().FloatingSymbols, full) }
@@ -294,6 +295,10 @@ func (m *Model) detailHeader(c *ui.Context, sym data.Symbol, q *ui.Signal[QuoteV
 			m.detailInlineTags(sym)
 		})
 		ui.Row().Style(s.Gap(8), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
+			iconBtn("refresh", "刷新行情与图表", nil, func() {
+				onRefresh()
+				c.Toast("正在重新获取数据…")
+			})
 			iconBtn("pin", "固定到菜单栏显示", pinned, func() {
 				if m.TogglePinned(full) {
 					c.Toast(fmt.Sprintf("已固定「%s」到菜单栏(最多 %d 只)", m.SymbolName(full), core.MaxPinned))
@@ -475,7 +480,8 @@ func (m *Model) chartHead(_ *ui.Context, sym data.Symbol, q *ui.Signal[QuoteVM],
 	}
 	isK := func() bool { _, ok := modePeriod(mode.Get()); return ok }
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-		opts := []segOpt{{modeMinute, "分时"}}
+		// 顺序:分时、日、周、月,然后是 5日(5 日分时),最后是 5分 / 15分 / 30分 / 60分。
+		opts := []segOpt{{modeMinute, "分时"}, {modeDay, "日"}, {modeWeek, "周"}, {modeMonth, "月"}}
 		if hasAuction(sym) {
 			opts = append(opts, segOpt{modeMinute5, "5日"})
 		}
@@ -484,10 +490,6 @@ func (m *Model) chartHead(_ *ui.Context, sym data.Symbol, q *ui.Signal[QuoteVM],
 				opts = append(opts, segOpt{string(p), p.Title()})
 			}
 		}
-		if hasAuction(sym) && data.SupportsMinuteKLine(sym) {
-			opts = append(opts, segOpt{modeKline5d, "5日K"})
-		}
-		opts = append(opts, segOpt{modeDay, "日K"}, segOpt{modeWeek, "周K"}, segOpt{modeMonth, "月K"})
 		segmentedPad(opts, mode.Get, mode.Set, 8)
 		ui.Show(isK, func() { m.klineControls(klineSt, view) })
 		ui.Show(func() bool { return !isK() && hasAuction(sym) }, func() {
@@ -1041,4 +1043,12 @@ func (m *Model) klineControls(klineSt *ui.Signal[core.KLineState], view *ui.Sign
 			}
 		})
 	})
+}
+
+// klineRefreshEvery K 线刷新间隔:分钟 K 盘中 10 秒;日 / 周 / 月只有最后一根会变,45 秒足够。
+func klineRefreshEvery(p data.KLinePeriod) time.Duration {
+	if p.IsMinute() {
+		return 10 * time.Second
+	}
+	return 45 * time.Second
 }

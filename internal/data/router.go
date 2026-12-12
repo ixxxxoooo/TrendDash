@@ -91,15 +91,11 @@ func NewRouter(providers []Provider, cfg RouterConfig, clock func() time.Time) *
 	return r
 }
 
-// NewDefaultRouter 装配默认路由器(腾讯 + 新浪 + 雅虎/TradingView 兜底)。
+// NewDefaultRouter 装配默认路由器:数据源来自注册表(registry.go),
+// 统一走带重试的 HTTP 客户端(网络抖动 / 5xx / 空响应自动重试一次)。
 func NewDefaultRouter() *DefaultRouter {
-	http := NewNetHTTPClient(3 * time.Second)
-	providers := applyFaultInjection([]Provider{
-		NewTencentProvider(http),
-		NewSinaProvider(http),
-		NewYahooProvider(http),
-		NewTradingViewProvider(http),
-	})
+	http := NewRetryHTTPClient(NewNetHTTPClient(3 * time.Second))
+	providers := applyFaultInjection(BuildProviders(http))
 	return NewRouter(providers, DefaultRouterConfig(), time.Now)
 }
 
@@ -137,11 +133,17 @@ func (r *DefaultRouter) Quotes(ctx context.Context, symbols []Symbol) (Routed[[]
 
 func (r *DefaultRouter) routeQuotes(ctx context.Context, symbols []Symbol, futures bool, excluding map[ProviderID]bool) (Routed[[]Quote], error) {
 	result, err := r.routeQuoteBatch(ctx, symbols, futures, excluding)
-	if err != nil || !futures {
+	if err != nil {
 		return result, err
 	}
+	// 第一个数据源只返回了一部分标的(缺的可能是它不覆盖、停牌或解析失败),
+	// 缺的那些换其它数据源补齐;期货 / 全球指数最多补 3 轮,A 股补 2 轮。
 	tried := map[ProviderID]bool{result.Provider: true}
-	for round := 0; round < 3; round++ {
+	rounds := 2
+	if futures {
+		rounds = 3
+	}
+	for round := 0; round < rounds; round++ {
 		got := map[Symbol]bool{}
 		for _, q := range result.Value {
 			got[q.Symbol] = true
@@ -155,7 +157,7 @@ func (r *DefaultRouter) routeQuotes(ctx context.Context, symbols []Symbol, futur
 		if len(missing) == 0 {
 			break
 		}
-		extra, err := r.routeQuoteBatch(ctx, missing, true, tried)
+		extra, err := r.routeQuoteBatch(ctx, missing, futures, tried)
 		if err != nil {
 			break
 		}

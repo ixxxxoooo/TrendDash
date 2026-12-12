@@ -48,7 +48,7 @@ func TestMainWindowDark(t *testing.T) {
 
 func TestMainWindowKLine(t *testing.T) {
 	_, tt := newMainTester(t)
-	if err := tt.Click("日K"); err != nil {
+	if err := tt.Click("日"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -56,7 +56,7 @@ func TestMainWindowKLine(t *testing.T) {
 	if !tt.HasText("MA5") {
 		t.Errorf("日K 应显示均线图例,实际: %q", tt.Texts())
 	}
-	for _, p := range []string{"周K", "月K"} {
+	for _, p := range []string{"周", "月"} {
 		if err := tt.Click(p); err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +68,7 @@ func TestMainWindowKLine(t *testing.T) {
 // K 线可以向前翻看、缩放、复位。
 func TestMainWindowKLineNavigate(t *testing.T) {
 	_, tt := newMainTester(t)
-	if err := tt.Click("日K"); err != nil {
+	if err := tt.Click("日"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -182,7 +182,7 @@ func TestMainWindowContextMenu(t *testing.T) {
 // 拖动图表向前翻看:根数不变,只有位置移动。
 func TestMainWindowKLineDrag(t *testing.T) {
 	_, tt := newMainTester(t)
-	if err := tt.Click("日K"); err != nil {
+	if err := tt.Click("日"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)

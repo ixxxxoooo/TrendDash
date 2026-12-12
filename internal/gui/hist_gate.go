@@ -26,6 +26,11 @@ func (g *histArchiveGate) Series(ctx context.Context, sym data.Symbol, period da
 	return g.svc.Series(ctx, sym, period, adj)
 }
 
+// Local 只读本地已存的 K 线(不发请求)。
+func (g *histArchiveGate) Local(sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust) (data.KLineSeries, bool) {
+	return g.svc.Local(sym, period, adj)
+}
+
 func (g *histArchiveGate) Merge(sym data.Symbol, period data.KLinePeriod, adj data.KLineAdjust, fresh data.KLineSeries) (data.KLineSeries, error) {
 	return g.svc.Merge(sym, period, adj, fresh)
 }
