@@ -20,6 +20,7 @@
   /* ---------- 内联图标(SF Symbols 风格的线性简化版) ---------- */
   const IC = {
     minus: '<path d="M5 12h14"/>',
+    bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
@@ -131,20 +132,23 @@
       pinned: ['sh000001', 'sh600519'], popoverMinimal: false,
       floatingVisible: true, floatingStyle: 'list', floatingSymbols: ['sh000001', 'sz399001', 'sz399006', 'sh000300', 'sh588170'], floatingGroup: null,
       opacity: 85, fade: true, clickThrough: false, autoUpdate: true, launchAtLogin: true,
+      catStyle: 'full', catCollapsedStyle: 'rail', catCollapsed: false, catSummary: 'full', smartCats: true,
+      alertsOn: true, alertQuietClosed: true, alertSound: true, kInd: 'vol', kAdj: 'none', sessionMark: true, calendarAuto: true,
     },
     groups: TD.defaultGroups(),
     sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,
     pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false, open: null }, addGroupId: 'g1', addQuery: '',
     update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
-    mainLayout: 'tri', mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {},
+    mainLayout: 'tri', mainGroup: 'all', sortBy: 'custom', sortOpen: false, votes: {}, styleOpen: false, catMenuOpen: false, recent: [], batch: { text: '', target: 'g1' },
+    alerts: [{ id: 'a1', sym: 'sh600519', kind: 'price_ge', value: 1600, repeat: 'once', on: true }, { id: 'a2', sym: 'sh000001', kind: 'pct_le', value: -2, repeat: 'daily', on: true }, { id: 'a3', sym: 'fuAU0', kind: 'price_le', value: 780, repeat: 'once', on: false }],
   });
-  const KEY = 'td-proto-v4';
+  const KEY = 'td-proto-v5';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { /* 忽略 */ }
   TD.state = Object.assign(defaults(), saved.persist || {});
   TD.state.prefs = Object.assign(defaults().prefs, (saved.persist || {}).prefs || {});
   TD.save = () => {
-    const s = TD.state; const persist = { theme: s.theme, redUp: s.redUp, stealth: s.stealth, live: s.live, prefs: s.prefs, groups: s.groups, mainLayout: s.mainLayout, mainGroup: s.mainGroup, sortBy: s.sortBy, votes: s.votes };
+    const s = TD.state; const persist = { theme: s.theme, redUp: s.redUp, stealth: s.stealth, live: s.live, prefs: s.prefs, groups: s.groups, mainLayout: s.mainLayout, mainGroup: s.mainGroup, sortBy: s.sortBy, votes: s.votes, alerts: s.alerts, recent: s.recent };
     try { localStorage.setItem(KEY, JSON.stringify({ persist })); } catch (e) { /* 忽略 */ }
   };
   TD.reset = () => { try { localStorage.removeItem(KEY); } catch (e) { /* 忽略 */ } location.reload(); };
@@ -304,10 +308,16 @@
   /* ---------- K 线(日 / 周 / 月)模拟 ---------- */
   TD.kline = (id, period) => {
     const key = id + period; if (klCache[key]) return klCache[key];
-    const s = TD.symbols[id]; const r = rng(hash(key)); const N = 600; const vol0 = { day: 0.012, week: 0.028, month: 0.06 }[period];
+    const s = TD.symbols[id]; const r = rng(hash(key)); const N = 600; const vol0 = { day: 0.012, week: 0.028, month: 0.06, m5: 0.0025, m15: 0.0042, m30: 0.006, m60: 0.0085 }[period];
     const bars = []; let p = s.prev * (1 - 0.1 + r() * 0.05); const end = new Date(2026, 11, 11);
     const dates = []; let d = new Date(end);
-    for (let i = 0; i < N; i++) { dates.unshift(new Date(d)); if (period === 'day') { do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6); } else if (period === 'week') d.setDate(d.getDate() - 7); else d.setMonth(d.getMonth() - 1); }
+    if (/^m\d/.test(period)) { // 分钟 K:A 股 9:30–11:30、13:00–15:00,按周期倒推
+      const step = Number(period.slice(1)); const slots = []; for (let m = 9 * 60 + 30 + step; m <= 11 * 60 + 30; m += step) slots.push(m); for (let m = 13 * 60 + step; m <= 15 * 60; m += step) slots.push(m);
+      const day = new Date(end); const out = [];
+      while (out.length < N) { if (day.getDay() !== 0 && day.getDay() !== 6) { for (let k = slots.length - 1; k >= 0; k--) { const t = new Date(day); t.setHours(Math.floor(slots[k] / 60), slots[k] % 60, 0, 0); out.push(t); } } day.setDate(day.getDate() - 1); }
+      out.length = N; out.reverse(); out.forEach((t) => dates.push(t));
+    }
+    const isMin = /^m\d/.test(period); for (let i = 0; !isMin && i < N; i++) { dates.unshift(new Date(d)); if (period === 'day') { do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6); } else if (period === 'week') d.setDate(d.getDate() - 7); else d.setMonth(d.getMonth() - 1); }
     for (let i = 0; i < N; i++) {
       const o = p; const drift = (s.prev - p) * 0.02; const c = o * (1 + (r() - 0.5) * vol0 * 2 + drift / o); const hi = Math.max(o, c) * (1 + r() * vol0 * 0.5); const lo = Math.min(o, c) * (1 - r() * vol0 * 0.5);
       bars.push({ o, h: hi, l: lo, c, v: (0.5 + r()) * 100 * (1 + Math.abs(c - o) / o * 40), t: dates[i] }); p = c;
@@ -315,7 +325,7 @@
     // 末根收于最新价,保证与实时行情一致
     bars[N - 1].c = TD.q[id].price; bars[N - 1].h = Math.max(bars[N - 1].h, bars[N - 1].c); bars[N - 1].l = Math.min(bars[N - 1].l, bars[N - 1].c);
     const ma = (k) => bars.map((_, i) => (i < k - 1 ? null : bars.slice(i - k + 1, i + 1).reduce((a, b) => a + b.c, 0) / k));
-    return (klCache[key] = { bars, ma5: ma(5), ma10: ma(10), ma20: ma(20) });
+    return (klCache[key] = { bars, ma5: ma(5), ma10: ma(10), ma20: ma(20), isMin: /^m\d/.test(period) });
   };
 
   /* ---------- 迷你走势线 ---------- */

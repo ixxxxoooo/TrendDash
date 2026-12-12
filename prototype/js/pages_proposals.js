@@ -8,48 +8,38 @@
   const TD = window.TD; const I = TD.icon; const ST = () => TD.state; const tbl = TD.tbl; const sec = TD.sec;
   const G = '待确认';
 
-  /* ================= 一、布局方案 ================= */
-  const LAYOUTS = {
-    tri: { name: 'A · 三栏(分类 | 标的 | 详情)', tag: '推荐', pros: '分类与标的各自独立滚动,任何分类一步直达;分类栏常驻,能看到每类数量;和「邮件 / 备忘录 / 提醒事项」同构,用户零学习成本;标的列表不再混入多个分组,上下滚动最少。', cons: '三栏最占宽度(168 + 248 + 详情,主窗口最小宽度需 ≥ 980);窄窗口时分类栏要自动收起。' },
-    rail: { name: 'B · 窄轨道(分类图标条 | 标的 | 详情)', tag: '省宽度', pros: '分类栏只有 72pt,详情区最宽;分类很多时纵向排列依旧一屏可见;视觉像 Slack / Discord,切换很快。', cons: '名称只能显示 2 个字缩写 + 下方小字,辨识度不如完整名称;分类名相近(如「期货」「期权」)时容易混淆。' },
-    tabs: { name: 'C · 顶部分类条(单栏:分类胶囊 + 标的)', tag: '与 Popover 一致', pros: '仍是一根侧栏(272pt),与 Popover 的分类胶囊交互一致;最省宽度,窗口可以更窄。', cons: '分类多时胶囊要换行(最多 2 行后内部滚动),没有「分类栏」那么稳定;标的区域被胶囊占掉 1–2 行高度。' },
-    classic: { name: '现状 · 单栏按分组堆叠', tag: '对比用', pros: '一屏同时看到所有分组。', cons: '标的一多就要大量上下滚动,这正是要改的问题。' },
-  };
+  /* ================= 一、分类栏:可收起 / 可切换样式 ================= */
   TD.reg({
-    id: 'layouts', group: G, title: '① 主窗口布局方案', h1: '主窗口:分类 → 标的 布局方案(请选一个)',
-    lead: '需求:最左侧是分类,点击分类后右侧直接看到该分类下的所有标的,减少上下滚动。下面给出 3 套方案 + 现状对比,均可直接点击体验(点分类、过滤、排序、拖拽标的到分类上)。',
+    id: 'layouts', group: G, title: '① 主窗口分类栏(已确认)', h1: '主窗口:三栏 + 可收起 / 可切换样式的分类栏',
+    lead: '已确认默认三栏(分类 | 标的 | 详情)。分类栏不做死:有 4 种呈现(三栏 / 窄轨道 / 分类条 / 仅标题下拉),「展开时样式」与「收起后样式」独立可选;工具栏一键收起 / 展开。下方可直接操作体验。',
     enter() { ST().settings = false; },
     render() {
-      const st = ST(); const cur = st.mainLayout || 'tri'; const L = LAYOUTS[cur];
-      const cards = ['tri', 'rail', 'tabs'].map((k) => `<div class="card" style="flex:1;min-width:230px;border:1.5px solid ${cur === k ? 'var(--accent)' : 'transparent'}"><div class="row" style="gap:8px"><b>${LAYOUTS[k].name}</b><span class="tag">${LAYOUTS[k].tag}</span></div><p style="margin:8px 0;font-size:12px;line-height:1.6"><b style="color:var(--ok)">优点</b> ${LAYOUTS[k].pros}</p><p style="margin:0 0 10px;font-size:12px;line-height:1.6"><b style="color:var(--warn)">代价</b> ${LAYOUTS[k].cons}</p><button class="btn ${cur === k ? 'primary' : ''}" data-act="pickLayout" data-arg="${k}">${cur === k ? '当前预览' : '预览这个方案'}</button></div>`).join('');
-      return `<div class="row wrap" style="gap:12px;margin-bottom:12px"><span class="muted">预览方案</span>${TD.seg('mainLayout', TD.mainLayouts)}<span class="muted" style="font-size:12px">${L.name}${cur === 'classic' ? '' : ' —— 点击分类即可切换右侧列表'}</span></div>
+      const p = ST().prefs; const es = TD.effStyle();
+      const names = { full: '三栏(完整分类栏)', rail: '窄轨道', chips: '分类条(胶囊)', hidden: '仅标题下拉' };
+      return `<div class="row wrap" style="gap:14px;margin-bottom:10px"><span class="muted">展开时样式</span>${TD.seg('prefs.catStyle', TD.catStyles)}<span class="muted">收起后显示为</span>${TD.seg('prefs.catCollapsedStyle', [['rail', '窄轨道'], ['chips', '分类条'], ['hidden', '仅标题下拉']])}
+        <button class="btn sm ${p.catCollapsed ? 'primary' : ''}" data-act="toggle" data-k="prefs.catCollapsed">${p.catCollapsed ? '已收起 · 点此展开' : '点此收起分类栏'}</button></div>
+        <div class="row wrap" style="gap:14px;margin-bottom:12px"><span class="muted">分类汇总</span>${TD.seg('prefs.catSummary', [['full', '涨跌家数 + 平均涨幅'], ['avg', '仅平均涨幅'], ['none', '不显示']])}<span class="muted">智能分类</span>${TD.seg('prefs.smartCats', [[true, '显示'], [false, '隐藏']])}<span class="muted">当前呈现:<b>${names[es]}</b></span></div>
         ${TD.mainWindow({ height: 640 })}
-        <div class="row wrap" style="gap:12px;margin:16px 0;align-items:stretch">${cards}</div>
-        ${sec('方案对比', '', tbl(['维度', 'A 三栏', 'B 窄轨道', 'C 分类条', '现状'], [
-          ['切换分类', '1 次点击', '1 次点击', '1 次点击', '滚动查找'],
-          ['标的列表滚动', '仅当前分类', '仅当前分类', '仅当前分类', '所有分组连续滚动'],
-          ['分类可见数量', '10+ 行,纵向滚动', '9 个/屏,纵向滚动', '2 行胶囊,内部滚动', '—'],
-          ['占用宽度', '168 + 248', '72 + 248', '272', '250'],
-          ['分类名辨识度', '完整名称 + 数量', '2 字缩写 + 小字', '完整名称 + 数量', '完整名称'],
-          ['拖拽标的到分类', '拖到分类行', '拖到轨道图标', '拖到胶囊', '拖到其它分组的行'],
-          ['与 Popover / 悬浮窗一致', '一般', '一般', '最一致', '—'],
-          ['实现成本(MyGO)', '中:新增分类栏 + 列表栏', '中', '低', '—'],
+        ${sec('四种呈现与适用场景', '', tbl(['呈现', '宽度', '分类汇总', '适合'], [
+          ['三栏(默认)', '168 + 248', '涨跌家数 + 平均涨幅(可选仅平均 / 不显示)', '大窗口;分类和标的同时稳定可见'],
+          ['窄轨道', '72 + 248', '仅平均涨幅(小字)', '想把宽度让给图表;作为「收起」的默认样式'],
+          ['分类条', '272(单栏)', '胶囊内显示平均涨幅', '与 Popover 一致;分类不多时最省空间'],
+          ['仅标题下拉', '248(单栏)', '列表标题下方一行小字', '极致收起;点标题弹出分类菜单'],
         ]))}
-        ${sec('我的推荐', '', `<div class="card" style="line-height:1.8"><b>推荐 A · 三栏。</b>你的诉求是「分类稳定在最左、点一下就看到全部标的」,这是 macOS 邮件 / 备忘录的标准形态。窗口窄于 980pt 时自动退化为 C(分类栏收进列表头的下拉),所以不会丢功能。<br>如果你更在意详情区的宽度,选 B;如果想和菜单栏 Popover 一模一样,选 C。<div style="margin-top:10px" class="row wrap">${['tri', 'rail', 'tabs'].map((k) => `<button class="btn ${cur === k ? 'primary' : ''}" data-act="pickLayout" data-arg="${k}">选定:${LAYOUTS[k].name.split(' ')[0]} ${LAYOUTS[k].name.split(' · ')[1].split('(')[0]}</button>`).join('')}</div></div>`)}
-        ${sec('三套方案共用的交互规格(新增 / 调整)', '', tbl(['#', '项目', '设计与交互'], [
-          ['1', '「全部」分类', '固定在分类最前,显示所有标的,按分类分段(带分组头);不可删除 / 重命名。'],
-          ['2', '分类行', '图标 + 名称 + 数量;选中=强调色底白字;右键:重命名 · 删除分类 · 设为添加目标;拖拽标的到分类行 = 移动到该分类末尾(行高亮描边)。'],
-          ['3', '记住选择', '最后选中的分类与标的写入偏好(下次打开直接回到这里);分类被删除时回退到「全部」。'],
-          ['4', '过滤范围', '过滤框只在当前分类内过滤;无结果时给出「在全部中查看 N 个结果」按钮,不会让用户误以为没有。'],
-          ['5', '排序', '列表头排序按钮:自定义顺序(默认,可拖拽)· 涨幅 高→低 / 低→高 · 名称 · 代码;非自定义时拖拽排序禁用并提示;排序方式按分类记忆。'],
-          ['6', '空分类', '显示「这个分类还是空的」+「添加标的」按钮,添加默认落入当前分类。'],
-          ['7', '键盘', '⌘1–⌘9 切换第 1–9 个分类,⌘0 回到「全部」;↑ ↓ 在列表中切换标的;⌘F 聚焦过滤框;⌘N 添加标的。'],
-          ['8', '窄窗口', '窗口宽 < 980pt:A 自动收起分类栏,列表头标题变成下拉按钮「ETF ⌄」,点击弹出分类菜单(与 C 的内容一致)。'],
-          ['9', '分类管理', '分类栏底部「新建分类…」直接打开管理 sheet;双击分类名可就地重命名;拖动分类行可调整分类顺序。'],
-        ]))}`;
+        ${sec('通用化规则(不做死)', '', tbl(['#', '规则'], [
+          ['1', '「展开时样式」「收起后样式」「汇总信息」「智能分类」都是偏好项,同时出现在 设置 → 主窗口 与工具栏「样式」按钮里,两处同步。'],
+          ['2', '收起 = 把「当前样式」切换为「收起后样式」;再点展开恢复。状态与选择都被记住(含窗口重启)。'],
+          ['3', '涨跌家数只在三栏样式显示(窄样式放不下);其它样式只显示平均涨幅;也可全部关闭。'],
+          ['4', '窗口宽度 < 980pt 时自动按「收起」处理(不修改偏好),放宽后自动恢复。'],
+          ['5', '所有样式共用同一套数据与交互:点分类、拖标的到分类、右键分类、排序、过滤范围、⌘1–9、↑↓,行为完全一致。'],
+          ['6', '智能分类:已固定 / 涨幅榜 Top10 / 跌幅榜 Top10 / 最近查看(最近 10 个);只读,拖拽与排序不可用(榜单固定按涨跌幅排)。'],
+          ['7', '排序:自定义(可拖拽)· 涨幅 高→低 / 低→高 · 名称 · 代码;设置里可改默认排序。'],
+          ['8', '实现上用一个「分类栏呈现」枚举驱动同一个 SwiftUI 式声明:Full / Rail / Chips / TitleMenu,新增样式只需加一个枚举值。'],
+        ]))}
+        ${tipsBox()}`;
     },
   });
-  TD.actions.pickLayout = (el) => { ST().mainLayout = el.dataset.arg; TD.save(); TD.toast(`已切换预览:${LAYOUTS[el.dataset.arg].name}`); TD.render(); };
+  const tipsBox = () => `<div class="card" style="margin-top:12px"><b>试一试</b><ul style="margin:8px 0 0;padding-left:18px;line-height:1.9"><li>点工具栏左侧「侧栏」按钮收起 / 展开,再点旁边的「样式」按钮切换各种呈现</li><li>点「智能分类」里的涨幅榜 / 最近查看;点标的后再去「最近查看」看看</li><li>点列表头的排序按钮;点「+」→「批量添加…」粘贴代码</li><li>键盘(原型里用 Ctrl 代替 ⌘):<code class="k">Ctrl+1…9</code> 切分类,<code class="k">↑ ↓</code> 切标的,<code class="k">/</code> 聚焦过滤,空格加入悬浮窗</li></ul></div>`;
 
   /* ================= 二、功能缺口清单 ================= */
   const mini = {
@@ -92,15 +82,17 @@
       ['diag', 'P2', '低', '一键复制诊断信息', '降低问题反馈成本。', mini.diag],
     ] },
   ];
+  // 用户已确认的决定(2026-12-12):主窗口 / 行情 / 提醒 / 日历全部要做;窗口与同步类暂缓
+  const DECIDED = { sortview: 'yes', catsum: 'yes', smartcat: 'yes', kbd: 'yes', batch: 'yes', kperiod: 'yes', calendar: 'yes', alert: 'yes', compare: 'later', hold: 'later', widget: 'later', multiwin: 'later', sync: 'later', diag: 'later' };
   const VOTES = [['yes', '要做'], ['maybe', '再想想'], ['no', '不做']];
   TD.actions.vote = (el) => { const [id, v] = el.dataset.arg.split(':'); const s = ST(); s.votes = s.votes || {}; if (s.votes[id] === v) delete s.votes[id]; else s.votes[id] = v; TD.save(); TD.render(); };
   TD.reg({
-    id: 'gaps', group: G, title: '② 功能缺口清单', h1: '功能缺口清单:请逐项确认',
-    lead: '对照现有设计,我梳理出还缺的功能。每项给出优先级(P0 强烈建议 / P1 建议 / P2 可选)、实现成本和界面草图。请在右侧点「要做 / 再想想 / 不做」,选择会保存在浏览器里,确认后告诉我即可。',
+    id: 'gaps', group: G, title: '② 功能清单(已确认)', h1: '功能清单:本轮实现范围',
+    lead: '你已确认:列表排序、分类汇总、智能分类、快捷键、批量添加、分钟 K 线 + 指标 + 复权、到价提醒(走系统通知)、交易日历与时段标记。其余(对比叠加、持仓盈亏、小组件、独立小窗、iCloud 同步、诊断信息)暂缓。各项界面已在「主窗口」「偏好设置」「详情图表」里做出,草图保留如下。',
     render() {
-      const v = ST().votes || {}; const all = ITEMS.flatMap((s) => s.rows); const cnt = (k) => all.filter((r) => v[r[0]] === k).length;
-      const sum = `<div class="row wrap" style="gap:16px;margin-bottom:14px"><span>共 <b>${all.length}</b> 项</span><span style="color:var(--ok)">要做 <b>${cnt('yes')}</b></span><span style="color:var(--warn)">再想想 <b>${cnt('maybe')}</b></span><span class="muted">不做 <b>${cnt('no')}</b></span><span class="muted">未选 <b>${all.length - Object.keys(v).filter((k) => all.some((r) => r[0] === k)).length}</b></span><button class="btn sm" data-act="votesRecommended">一键套用我的推荐(所有 P0 + P1 = 要做)</button><button class="btn sm plain" data-act="votesClear">清空</button></div>`;
-      return sum + ITEMS.map((s) => sec(s.sect, '', s.rows.map(([id, pri, cost, title, why, draw]) => `<div class="card" style="margin-bottom:10px"><div class="row" style="gap:10px;align-items:flex-start"><div style="flex:1;min-width:0"><div class="row" style="gap:8px;margin-bottom:4px"><span class="tag ${pri === 'P0' ? 'ok' : ''}">${pri}</span><b>${title}</b><span class="muted" style="font-size:11.5px">实现成本:${cost}</span></div><div class="muted" style="font-size:12.5px;margin-bottom:8px">${why}</div>${draw()}</div><div class="seg" style="flex:none">${VOTES.map(([k, t]) => `<button class="${v[id] === k ? 'on' : ''}" data-act="vote" data-arg="${id}:${k}">${t}</button>`).join('')}</div></div></div>`).join(''))).join('');
+      const v = Object.assign({}, ST().votes || {}, DECIDED); const all = ITEMS.flatMap((s) => s.rows); const cnt = (k) => all.filter((r) => v[r[0]] === k).length;
+      const sum = `<div class="row wrap" style="gap:16px;margin-bottom:14px"><span>共 <b>${all.length}</b> 项</span><span style="color:var(--ok)">本轮实现 <b>${cnt('yes')}</b></span><span class="muted">暂缓 <b>${all.length - cnt('yes')}</b></span></div>`;
+      return sum + ITEMS.map((s) => sec(s.sect, '', s.rows.map(([id, pri, cost, title, why, draw]) => `<div class="card" style="margin-bottom:10px"><div class="row" style="gap:10px;align-items:flex-start"><div style="flex:1;min-width:0"><div class="row" style="gap:8px;margin-bottom:4px"><span class="tag ${pri === 'P0' ? 'ok' : ''}">${pri}</span><b>${title}</b><span class="muted" style="font-size:11.5px">实现成本:${cost}</span></div><div class="muted" style="font-size:12.5px;margin-bottom:8px">${why}</div>${draw()}</div><span class="tag ${v[id] === 'yes' ? 'ok' : ''}" style="flex:none;font-size:12px;padding:3px 10px">${v[id] === 'yes' ? '✓ 已确认 · 本轮实现' : '暂缓 · 后续再说'}</span></div></div>`).join(''))).join('');
     },
   });
   TD.actions.votesRecommended = () => { const s = ST(); s.votes = s.votes || {}; ITEMS.flatMap((x) => x.rows).forEach((r) => { s.votes[r[0]] = r[1] === 'P0' || r[1] === 'P1' ? 'yes' : 'maybe'; }); TD.save(); TD.render(); };

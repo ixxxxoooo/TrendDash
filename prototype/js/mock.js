@@ -115,25 +115,32 @@
   }
 
   /* ---------- 详情页 ---------- */
+  // 交易时段标记:集合竞价 / 交易中 / 午休 / 盘后 / 休市(节假日、周末);由「设置 → 交易日历与时段」控制是否显示
+  const SESS = { normal: ['live', '交易中'], pre: ['pre', '集合竞价 09:15–09:30'], lunch: ['', '午间休市 11:30–13:00'], post: ['post', '盘后 15:00–15:30'], closed: ['', '休市 · 下次开盘 周一 09:15'], holiday: ['', '休市 · 国庆节 · 下次开盘 10-08 09:15'] };
+  const sessTag = (vs) => { if (!ST().prefs.sessionMark || !SESS[vs]) return ''; const [c, t] = SESS[vs]; return `<span class="sesstag ${c}"><i></i>${t}</span>`; };
+  TD.sessTag = sessTag;
   TD.detailHtml = () => {
     const st = ST(); const id = st.sel; const vs = st.viewState;
     if (!id || !SY(id) || vs === 'empty') return `<div class="empty-detail"><div>${I('chart', 40)}<br><br>在左侧选择一只自选股</div></div>`;
-    const s = SY(id); const k = s.kind; const fut = k === 'future'; const prevT = fut ? '昨结' : '昨收'; const closed = vs === 'closed';
+    const s = SY(id); const k = s.kind; const fut = k === 'future'; const prevT = fut ? '昨结' : '昨收'; const closed = vs === 'closed' || vs === 'holiday';
     const stat = (t, v, cls) => `<div class="stat"><span>${t}</span><b class="${cls || ''}">${v}</b></div>`;
     const cells = [stat('今开', TD.qtext(id, 'open'), ''), stat(prevT, TD.val(id, 'prev')), stat('最高', TD.qtext(id, 'high')), stat('最低', TD.qtext(id, 'low'))];
     if (s.vol && s.vol !== '--') cells.push(stat('成交量', s.vol)); if (s.amt) cells.push(stat('成交额', s.amt)); if (fut && s.oi && s.oi !== '--') cells.push(stat('持仓量', s.oi)); if (s.turn) cells.push(stat('换手率', s.turn)); cells.push(stat('振幅', TD.val(id, 'amp')));
-    const mode = st.chartMode; const period = { kline_day: 'day', kline_week: 'week', kline_month: 'month' }[mode];
+    const mode = st.chartMode; const period = mode.startsWith('k_') ? mode.slice(2) : { kline_day: 'day', kline_week: 'week', kline_month: 'month' }[mode];
+    const minOk = ['stock', 'etf', 'cnindex'].includes(k); const adjOk = k === 'stock' || k === 'etf';
+    const modeSeg = `<div class="seg">${[['minute', '分时'], ['k_m5', '5分'], ['k_m15', '15分'], ['k_m30', '30分'], ['k_m60', '60分'], ['kline_day', '日K'], ['kline_week', '周K'], ['kline_month', '月K']].map(([v, t]) => { const dis = v.startsWith('k_m') && !minOk; return `<button class="${mode === v ? 'on' : ''}" ${dis ? 'disabled title="该品种暂不支持分钟 K 线"' : ''} data-act="set" data-k="chartMode" data-v="${v}">${t}</button>`; }).join('')}</div>`;
+    const kbar = period ? `<div class="kbar" style="display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><span class="muted" style="font-size:11.5px">副图</span>${seg('prefs.kInd', [['vol', '成交量'], ['macd', 'MACD'], ['kdj', 'KDJ'], ['rsi', 'RSI'], ['boll', 'BOLL']])}<span class="muted" style="font-size:11.5px">复权</span><div class="seg">${[['none', '不复权'], ['qfq', '前复权']].map(([v, t]) => `<button class="${(adjOk ? st.prefs.kAdj : 'none') === v ? 'on' : ''}" ${adjOk ? '' : 'disabled title="仅 A 股个股 / ETF 支持复权"'} data-act="set" data-k="prefs.kAdj" data-v="${v}">${t}</button>`).join('')}</div></div>` : '';
     let overlay = '';
     if (vs === 'loading') overlay = `<div class="state"><div><span class="spinner"></span><br><br>${period ? 'K 线' : '分时'}加载中…</div></div>`;
     if (vs === 'fail') overlay = `<div class="state"><div>${I('warn', 26)}<br><br>${period ? 'K 线' : '分时'}加载失败(腾讯、新浪均无响应)<br><span class="faint">将在 8 秒后自动重试(退避 2/4/8/16/20 秒)</span><br><br><button class="btn" data-act="retryChart">立即重试</button></div></div>`;
     const side = k === 'stock' || k === 'etf' ? orderBook(id) : (k === 'cnindex' || k === 'gindex') ? indexInfo(id) : futureInfo(id);
-    return `<div class="dh1"><h2>${s.name}</h2><span class="cd num">${s.mkt} ${s.code}</span>${kindTag(s)}<div class="acts"><button class="ibtn tip ${st.prefs.pinned.includes(id) ? 'on' : ''}" data-tip="固定到菜单栏显示" data-act="togglePin" data-arg="${id}">${I('pin')}</button><button class="ibtn tip ${st.prefs.floatingSymbols.includes(id) ? 'on' : ''}" data-tip="加入悬浮迷你窗" data-act="toggleFloat" data-arg="${id}">${I('windows')}</button></div></div>
+    return `<div class="dh1"><h2>${s.name}</h2><span class="cd num">${s.mkt} ${s.code}</span>${kindTag(s)}<div class="acts"><button class="ibtn tip ${(st.alerts || []).some((a) => a.sym === id && a.on) ? 'on' : ''}" data-tip="价格提醒(系统通知)" data-act="openAlert" data-arg="${id}">${I('bell')}</button><button class="ibtn tip ${st.prefs.pinned.includes(id) ? 'on' : ''}" data-tip="固定到菜单栏显示" data-act="togglePin" data-arg="${id}">${I('pin')}</button><button class="ibtn tip ${st.prefs.floatingSymbols.includes(id) ? 'on' : ''}" data-tip="加入悬浮迷你窗" data-act="toggleFloat" data-arg="${id}">${I('windows')}</button></div></div>
       <div class="pricerow"><span class="big-wrap" style="border-radius:8px"><span class="big num">${TD.qtext(id, 'price')}</span></span><div class="chg num">${TD.qtext(id, 'chg')}<br>${TD.qtext(id, 'pct')}</div>
-        <div class="meta"><span class="num">${closed ? '已收盘 15:00:00 · 休市' : '行情时间 <span data-clock>' + tradeClock() + '</span>'}</span><small>${I('antenna', 11)} ${s.src || TD.activeSrc()}</small></div></div>
+        <div class="meta"><span class="num">${sessTag(vs)} ${closed ? '数据截至 15:00:00' : '行情时间 <span data-clock>' + tradeClock() + '</span>'}</span><small>${I('antenna', 11)} ${s.src || TD.activeSrc()}</small></div></div>
       <div class="stats">${cells.join('')}</div>
-      <div class="dcols"><div class="chartcol"><div class="chart-head">${seg('chartMode', [['minute', '分时'], ['kline_day', '日K'], ['kline_week', '周K'], ['kline_month', '月K']])}
+      <div class="dcols"><div class="chartcol"><div class="chart-head">${modeSeg}
         ${period ? TD.klCtlHtml(id, period) : ''}<div class="legend">${period ? `<span><i style="background:var(--warn)"></i>MA5</span><span><i style="background:var(--accent)"></i>MA10</span><span><i style="background:#af52de"></i>MA20</span>` : `<span><i style="background:${TD.cls(id, 'price') === 'down' ? 'var(--down)' : 'var(--up)'}"></i>分时</span><span><i style="background:var(--warn)"></i>均价</span><span><i style="background:var(--t2)"></i>${prevT}</span>`}</div></div>
-        <div class="chart" data-chart="${period ? 'kline' : 'minute'}" data-sym="${id}" ${period ? `data-period="${period}"` : ''}>${overlay}</div></div><div class="side">${side}</div></div>`;
+        ${kbar}<div class="chart" data-chart="${period ? 'kline' : 'minute'}" data-sym="${id}" ${period ? `data-period="${period}"` : ''}>${overlay}</div></div><div class="side">${side}</div></div>`;
   };
 
   /* ---------- 设置表单 ---------- */
@@ -172,10 +179,27 @@
       frm('菜单栏标的(最多 5 只)', '轮播与「指定标的」都从这里选;在任意标的上点图钉即可加入', pinned(p.pinned, 'togglePin')) +
       frm('Popover 极简模式(仅名称与涨跌幅)', '', sw('prefs.popoverMinimal'));
   };
+  /* ---------- 价格提醒与批量添加的辅助 ---------- */
+  const ALERT_KINDS = [['price_ge', '价格 ≥'], ['price_le', '价格 ≤'], ['pct_ge', '日涨幅 ≥ %'], ['pct_le', '日跌幅 ≤ %']];
+  const alertText = (a) => `${(ALERT_KINDS.find((k) => k[0] === a.kind) || [])[1] || a.kind} ${a.value}`;
+  const sw2 = (a) => `<button class="switch ${a.on ? 'on' : ''}" data-act="toggleAlert" data-arg="${a.id}" role="switch" aria-checked="${!!a.on}"></button>`;
+  TD.sysNotice = (title, body) => { // 系统通知横幅:出现在应用窗口之外(此处用页面右上角模拟 macOS 通知中心)
+    TD.$$('.macnotif').forEach((n) => n.remove()); const d = document.createElement('div'); d.className = 'macnotif';
+    d.innerHTML = `<div class="ni">${TD.logo(36)}</div><div class="nt"><span class="nm">现在</span><b>${title}</b><div class="nb">${body}</div></div>`; document.body.appendChild(d); setTimeout(() => d.remove(), 6500);
+  };
+  const batchParse = (text, target) => {
+    const toks = text.split(/[\s,，、;；]+/).filter(Boolean); const seen = new Set(); const have = new Set(TD.allItems());
+    return toks.map((t) => {
+      const lo = t.toLowerCase(); const bare = lo.replace(/^(sh|sz|bj)/, '');
+      const id = Object.keys(TD.symbols).find((i) => { const x = SY(i); return x.code.toLowerCase() === lo || x.code.toLowerCase() === bare || x.name === t || x.py.toLowerCase() === lo; });
+      const r = { tok: t, id: id || null, st: 'ok' }; if (!id) r.st = 'bad'; else if (have.has(id)) r.st = 'dup'; else if (seen.has(id)) r.st = 'rep'; if (id) seen.add(id); return r;
+    });
+  };
+  TD.batchParse = batchParse;
   TD.settingsHtml = () => {
     const p = ST().prefs; const bm = ST().backupMsg;
-    const jumps = [['sec-refresh', '刷新'], ['sec-look', '外观'], ['sec-menubar', '菜单栏'], ['sec-float', '悬浮窗'], ['sec-general', '通用'], ['sec-src', '数据源'], ['sec-backup', '备份'], ['sec-update', '更新'], ['sec-about', '关于']];
-    const keys = [['⌥⌘F', '显示 / 隐藏悬浮窗'], ['⌥⌘L', '悬浮窗穿透锁定开关'], ['⌥⌘H', '老板键:一键隐藏 / 恢复所有窗口'], ['⌥⌘M', '摸鱼模式开关'], ['⌘,', '打开偏好设置(应用内任意窗口)']];
+    const jumps = [['sec-refresh', '刷新'], ['sec-look', '外观'], ['sec-menubar', '菜单栏'], ['sec-float', '悬浮窗'], ['sec-main', '主窗口'], ['sec-alert', '提醒'], ['sec-cal', '交易日历'], ['sec-general', '通用'], ['sec-src', '数据源'], ['sec-backup', '备份'], ['sec-update', '更新'], ['sec-about', '关于']];
+    const keys = [['⌥⌘F', '显示 / 隐藏悬浮窗'], ['⌥⌘L', '悬浮窗穿透锁定开关'], ['⌥⌘H', '老板键:一键隐藏 / 恢复所有窗口'], ['⌥⌘M', '摸鱼模式开关'], ['⌘,', '打开偏好设置(应用内任意窗口)']]; const wkeys = [['⌥⌘S', '收起 / 展开分类栏'], ['⌘1–⌘9 / ⌘0', '切换第 N 个分类 / 回到全部'], ['↑ ↓', '切换上 / 下一个标的'], ['⌘F', '聚焦过滤框'], ['⌘N', '添加标的'], ['⇧⌘N', '批量添加'], ['空格', '加入 / 移出悬浮窗']];
     return `<div class="settings"><div class="jump">${jumps.map(([i, t]) => `<button class="chip" data-act="jump" data-arg="${i}">${t}</button>`).join('')}</div>` +
       fsec('sec-refresh', '刷新', frm('交易时段刷新间隔', '交易时间(9:15–11:30、13:00–15:05)按此间隔刷新;午休每 1 分钟;盘后与夜间不后台轮询,仅在打开界面时请求一次。系统睡眠、锁屏、屏保时自动暂停。', seg('prefs.refresh', [[3, '3 秒'], [5, '5 秒'], [10, '10 秒']])) + frm('当前状态', '', `<span class="muted num">每 ${p.refresh} 秒 · 更新于 <span data-clock>${tradeClock()}</span></span>`)) +
       fsec('sec-look', '外观', frm('红涨绿跌(A 股习惯)', p.redUp ? '上涨显示红色,下跌显示绿色' : '已反转:上涨显示绿色,下跌显示红色', sw('redUp')) + frm('摸鱼模式(⌥⌘M 一键切换)', '涨跌色降为低饱和灰调、关闭价格变动闪色,整体不再醒目;红涨绿跌的方向习惯保持不变。', sw('stealth')) + frm('外观主题', '跟随系统外观,也可手动指定', seg('theme', [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']]))) +
@@ -183,7 +207,20 @@
       fsec('sec-float', '悬浮迷你窗', frm('显示悬浮窗', '', sw('prefs.floatingVisible')) + frm('形态', '', seg('prefs.floatingStyle', [['capsule', '胶囊'], ['list', '迷你列表'], ['card', '卡片']])) +
         frm('背景不透明度', '', `<input type="range" class="slider" min="30" max="100" value="${p.opacity}" style="width:200px" data-bind="prefs.opacity" data-live="1" data-unit="%"><span class="num muted" style="width:40px" data-val="prefs.opacity">${p.opacity}%</span>`) +
         frm('鼠标移出后淡化', '', sw('prefs.fade')) + frm('穿透锁定(点击穿过悬浮窗,⌥⌘L 解除)', '', sw('prefs.clickThrough')) + frm('悬浮窗监控的标的', '为空则取当前分组前 6 只', pinned(p.floatingSymbols, 'toggleFloat'))) +
-      fsec('sec-general', '通用', frm('开机自启', '通过系统登录项注册', sw('prefs.launchAtLogin')) + frm('全局快捷键', '', `<div style="text-align:right;font-size:12px;color:var(--t2);line-height:1.8">${keys.map(([k, t]) => `<kbd>${k}</kbd> ${t}`).join('<br>')}</div>`)) +
+      fsec('sec-main', '主窗口', frm('分类栏样式(展开时)', '三栏:完整分类栏 + 标的列表;窄轨道:只留图标条;分类条:顶部胶囊。也可在主窗口工具栏的「样式」按钮里切换。', seg('prefs.catStyle', TD.catStyles)) +
+        frm('收起分类栏后显示为', '点工具栏「收起」(或 ⌥⌘S)后切换成的样式;「仅标题下拉」把分类收进列表标题的下拉菜单,最省空间。', seg('prefs.catCollapsedStyle', [['rail', '窄轨道'], ['chips', '分类条'], ['hidden', '仅标题下拉']])) +
+        frm('分类汇总', '涨跌家数只在「三栏」样式显示;其它样式只显示平均涨幅。', seg('prefs.catSummary', [['full', '涨跌家数 + 平均涨幅'], ['avg', '仅平均涨幅'], ['none', '不显示']])) +
+        frm('智能分类', '「已固定 / 涨幅榜 / 跌幅榜 / 最近查看」,按规则自动生成,不可编辑', sw('prefs.smartCats')) +
+        frm('列表排序', '自定义顺序可拖拽;其它排序下拖拽不可用', seg('sortBy', TD.sortModes.slice(0, 4)))) +
+      fsec('sec-alert', '提醒(系统通知)', frm('开启价格提醒', '触发后通过 macOS 系统通知中心提醒,不会在应用内弹窗;应用在后台、窗口全部关闭时也会提醒。', sw('prefs.alertsOn')) +
+        frm('休市时不提醒', '只在交易时段判断提醒条件(避免收盘价反复触发)', sw('prefs.alertQuietClosed')) + frm('通知提示音', '', sw('prefs.alertSound')) +
+        frm('系统通知权限', '首次添加提醒时系统会请求授权;被拒绝后需在「系统设置 → 通知 → TrendDash」里开启', '<span class="sesstag live"><i></i>已允许</span><button class="btn" data-act="toast" data-arg="已打开 系统设置 → 通知">打开系统设置</button>') +
+        frm('提醒规则', '共 ' + (ST().alerts || []).length + ' 条;在任意标的详情页点铃铛添加', '<button class="btn" data-act="testNotice">发送测试通知</button>') +
+        (ST().alerts || []).map((a) => `<div class="frm"><div class="lb">${SY(a.sym) ? SY(a.sym).name : a.sym}<small>${alertText(a)} · ${a.repeat === 'daily' ? '每个交易日一次' : '仅一次'}</small></div><div class="ct">${sw2(a)}<button class="ibtn" style="background:none" data-act="delAlert" data-arg="${a.id}">${I('trash', 14)}</button></div></div>`).join('')) +
+      fsec('sec-cal', '交易日历与时段', frm('显示时段标记', '在价格旁标注「集合竞价 / 交易中 / 午休 / 盘后 / 休市」,休市日显示下次开盘时间,不再让旧价格看起来像实时。', sw('prefs.sessionMark')) +
+        frm('内置休市日', '内置 2026 年全年 A 股休市日(元旦、春节、清明、劳动节、端午、中秋、国庆);新一年的安排随版本更新。另外,若交易时段内行情时间长时间不更新,会自动推断为休市,避免漏掉临时安排。', '<span class="muted">2026 年 · 共 20 个休市日</span>') +
+        frm('时段定义', '', `<div class="muted" style="text-align:right;font-size:12px;line-height:1.8">集合竞价 09:15–09:30<br>连续竞价 09:30–11:30 · 13:00–15:00<br>盘后 15:00–15:30(科创板 / 创业板盘后固定价格交易)<br>期货 / 外盘按各自夜盘与交易所时间</div>`)) +
+      fsec('sec-general', '通用', frm('开机自启', '通过系统登录项注册', sw('prefs.launchAtLogin')) + frm('全局快捷键', '', `<div style="text-align:right;font-size:12px;color:var(--t2);line-height:1.8">${keys.map(([k, t]) => `<kbd>${k}</kbd> ${t}`).join('<br>')}</div>`) + frm('主窗口快捷键', '仅在主窗口内有效', `<div style="text-align:right;font-size:12px;color:var(--t2);line-height:1.8">${wkeys.map(([k, t]) => `<kbd>${k}</kbd> ${t}`).join('<br>')}</div>`)) +
       fsec('sec-src', '行情数据源(高可用)', `<div data-prov-list>${TD.provHtml()}</div><div class="frm"><div class="lb"><small>腾讯、新浪、东财、雅虎按延迟与成功率自动排序,各自覆盖的品种不同;主源失败/超时会自动切换并对冲请求;连续失败 3 次熔断 30 秒后探测恢复。数据来自公开接口,可能存在延迟,仅供个人参考,不构成投资建议。</small></div></div>`) +
       fsec('sec-backup', '备份与迁移', frm('自选分组、条目顺序与偏好设置', '', '<button class="btn" data-act="exportBackup">导出…</button><button class="btn" data-act="importBackup">导入…</button>') + (bm ? `<div class="frm"><div style="color:${bm.err ? 'var(--danger)' : 'var(--ok)'};font-size:12.5px">${bm.text}</div></div>` : '') + `<div class="frm"><div class="lb"><small>换机器时:在旧机器点「导出」得到一个 .json 文件,拷到新机器后点「导入」,选择「合并」或「替换」即可。备份不含窗口位置、开机自启与更新状态。</small></div></div>`) +
       fsec('sec-update', '软件更新', `<div data-upd>${TD.updateRows()}</div><div class="frm"><div class="lb"><small>更新包来自项目的 GitHub Release,下载后校验签名,通过后替换当前应用并自动重启。</small></div></div>`) +
@@ -196,6 +233,17 @@
     if (m.type === 'groups') return `<div class="dialog" style="width:380px"><div class="dh">管理分组<span class="spacer"></span><button class="btn primary" data-act="closeModal">完成</button></div>
       <div style="height:300px;overflow:auto">${st.groups.map((g) => `<div class="frm" style="gap:10px"><span class="faint">${I('grip', 14)}</span><input data-grp-name="${g.id}" value="${TD.esc(g.name)}" style="flex:1;border:0;background:none;outline:0;font-size:13px"><span class="muted" style="font-size:11px">${g.items.length} 只</span><button class="ibtn" style="background:none" ${st.groups.length <= 1 ? 'disabled style="opacity:.3"' : ''} data-act="askDelGroup" data-arg="${g.id}">${I('trash', 14)}</button></div>`).join('')}</div>
       <div class="df" style="justify-content:stretch"><label class="field" style="flex:1"><input data-bind="newGroup" placeholder="新建分组名称" value="${TD.esc(st.newGroup || '')}"></label><button class="btn" data-act="addGroup" ${(st.newGroup || '').trim() ? '' : 'disabled'}>添加</button></div></div>`;
+    if (m.type === 'alert') { const id = m.arg; const sy = SY(id); const list = (st.alerts || []).filter((a) => a.sym === id); const f = st.alertForm || (st.alertForm = { kind: 'price_ge', value: '', repeat: 'once' });
+      return `<div class="dialog" style="width:430px"><div class="dh">${sy.name} · 价格提醒<span class="spacer"></span><button class="btn primary" data-act="closeModal">完成</button></div>
+      <div class="db"><div class="muted" style="font-size:12px;margin-bottom:8px">当前价 <b class="num">${TD.val(id, 'price')}</b> · 今日 ${TD.qtext(id, 'pct')}</div>
+      <div style="min-height:70px;max-height:170px;overflow:auto;margin-bottom:10px">${list.length ? list.map((a) => `<div class="frm" style="gap:10px"><span style="color:var(--warn)">${I('bell', 14)}</span><div style="flex:1"><b>${alertText(a)}</b><div class="muted" style="font-size:11px">${a.repeat === 'daily' ? '每个交易日一次' : '仅提醒一次'}</div></div><button class="btn sm plain" data-act="fireAlert" data-arg="${a.id}">模拟触发</button>${sw2(a)}<button class="ibtn" style="background:none" data-act="delAlert" data-arg="${a.id}">${I('trash', 14)}</button></div>`).join('') : '<div class="pop-empty" style="height:70px">还没有提醒规则</div>'}</div>
+      <div class="row" style="gap:6px"><select data-bind="alertForm.kind" style="border-radius:6px;border:.5px solid var(--sep);background:var(--win);padding:3px 6px">${ALERT_KINDS.map(([v, t]) => `<option value="${v}" ${f.kind === v ? 'selected' : ''}>${t}</option>`).join('')}</select><label class="field" style="width:96px"><input data-bind="alertForm.value" placeholder="${f.kind.startsWith('pct') ? '如 3' : '如 ' + TD.val(id, 'price')}" value="${TD.esc(f.value)}"></label><select data-bind="alertForm.repeat" style="border-radius:6px;border:.5px solid var(--sep);background:var(--win);padding:3px 6px"><option value="once" ${f.repeat === 'once' ? 'selected' : ''}>仅一次</option><option value="daily" ${f.repeat === 'daily' ? 'selected' : ''}>每个交易日一次</option></select><button class="btn primary" data-act="addAlert" data-arg="${id}" ${String(f.value).trim() && !isNaN(Number(f.value)) ? '' : 'disabled'}>添加</button></div>
+      <div class="muted" style="font-size:11.5px;margin-top:10px;line-height:1.6">${I('info', 12)} 触发时通过 <b>macOS 系统通知</b> 提醒(通知中心),不在应用内弹窗;休市时默认不判断。需在 系统设置 → 通知 → TrendDash 允许。</div></div></div>`; }
+    if (m.type === 'batch') { const b = st.batch; const res = batchParse(b.text || '', b.target); const ok = res.filter((r) => r.st === 'ok').length; const lab = { ok: ['可添加', 'var(--ok)'], dup: ['已在自选', 'var(--t3)'], rep: ['重复', 'var(--t3)'], bad: ['无法识别', 'var(--danger)'] };
+      return `<div class="dialog" style="width:460px"><div class="dh">批量添加自选<span class="spacer"></span><button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="doBatch" ${ok ? '' : 'disabled'}>加入 ${ok} 个</button></div>
+      <div class="db"><div class="row" style="margin-bottom:8px"><span class="muted" style="font-size:12px">加入分类</span><select data-bind="batch.target" style="border-radius:6px;border:.5px solid var(--sep);background:var(--win);padding:2px 6px;width:140px">${st.groups.map((g) => `<option value="${g.id}" ${g.id === b.target ? 'selected' : ''}>${g.name}</option>`).join('')}</select><button class="btn sm plain" style="margin-left:auto" data-act="batchSample">填入示例</button></div>
+      <textarea data-bind="batch.text" placeholder="粘贴代码或名称,换行 / 逗号 / 空格分隔&#10;例:600519, 000858, 贵州茅台 腾讯控股" style="width:100%;height:92px;border-radius:8px;border:.5px solid var(--sep);background:var(--win);padding:8px;font:inherit;font-size:12.5px;resize:none;color:var(--t1)">${TD.esc(b.text || '')}</textarea>
+      <div style="margin-top:10px;max-height:170px;overflow:auto">${res.length ? res.map((r) => `<div class="frm" style="padding:5px 0;gap:10px"><span class="num" style="width:90px">${TD.esc(r.tok)}</span><span style="flex:1">${r.id ? SY(r.id).name + ' <span class="muted num">' + SY(r.id).code + '</span>' : '—'}</span><span style="font-size:11.5px;color:${lab[r.st][1]}">${lab[r.st][0]}</span></div>`).join('') : '<div class="muted" style="font-size:12px;padding:10px 0">识别结果会实时显示在这里,确认后再加入;已在自选或重复的会自动跳过。</div>'}</div></div></div>`; }
     if (m.type === 'rename') return `<div class="dialog alert"><h4>重命名分组</h4><p>为「${TD.esc(m.name)}」输入新的名称</p><label class="field" style="margin-bottom:14px"><input data-bind="renameText" value="${TD.esc(st.renameText ?? m.name)}"></label><div class="row" style="justify-content:center"><button class="btn" data-act="closeModal" style="flex:1">取消</button><button class="btn primary" data-act="doRename" data-arg="${m.arg}" style="flex:1">确定</button></div></div>`;
     if (m.type === 'delGroup') { const g = st.groups.find((x) => x.id === m.arg); return `<div class="dialog alert"><div style="font-size:34px;margin-bottom:2px">⚠️</div><h4>删除分组「${TD.esc(g.name)}」?</h4><p>组内 ${g.items.length} 只自选将一并移除,此操作无法撤销。</p><div class="row" style="justify-content:center"><button class="btn" data-act="closeModal" style="flex:1">取消</button><button class="btn danger" data-act="doDelGroup" data-arg="${m.arg}" style="flex:1">删除</button></div></div>`; }
     if (m.type === 'import') return `<div class="dialog" style="width:420px"><div class="dh">导入备份</div><div class="db"><div class="row" style="background:var(--card);padding:10px 12px;border-radius:10px"><span style="font-size:22px">📄</span><div><b>TrendDash-backup-2026-10-16.json</b><div class="muted" style="font-size:11.5px">14 KB · 版本 1.5.0 · 4 个分组 · 24 只自选 · 含偏好设置</div></div></div>
@@ -229,84 +277,117 @@
       <div class="mw-scroll" id="mwScroll">${st.settings ? TD.settingsHtml() : TD.detailHtml()}</div></section>${TD.modalHtml('main')}</div>`;
   };
 
-  /* ---------- 主窗口:多套「分类 → 标的」布局方案 ---------- */
-  // classic=现状(单栏按分组堆叠) · tri=三栏 · rail=窄分类轨道 · tabs=顶部分类条
-  TD.mainLayouts = [['tri', 'A 三栏'], ['rail', 'B 窄轨道'], ['tabs', 'C 分类条'], ['classic', '现状']];
+  /* ---------- 主窗口:分类栏(可收起 / 可切换样式) ---------- */
+  // 分类栏有 4 种呈现:full 三栏(完整分类栏)· rail 窄轨道 · chips 分类胶囊条 · hidden 仅标题下拉。
+  // 「展开时样式」与「收起后样式」都可在设置里选择;工具栏按钮一键收起 / 展开。
+  TD.catStyles = [['full', '三栏'], ['rail', '窄轨道'], ['chips', '分类条']];
   TD.sortModes = [['custom', '自定义顺序'], ['pct_desc', '涨幅 高→低'], ['pct_asc', '涨幅 低→高'], ['name', '名称'], ['code', '代码']];
+  const SMART = [['smart:pinned', '已固定', 'pin'], ['smart:up', '涨幅榜', 'bolt'], ['smart:down', '跌幅榜', 'bolt'], ['smart:recent', '最近查看', 'clock']];
   const pctOf = (id) => (TD.q[id].price / TD.q[id].prev - 1) * 100;
+  const effStyle = () => { const p = ST().prefs; return p.catCollapsed ? p.catCollapsedStyle : p.catStyle; };
+  TD.effStyle = effStyle;
   const sortIds = (ids) => {
     const m = ST().sortBy || 'custom'; if (m === 'custom') return ids; const a = [...ids];
     if (m === 'pct_desc') a.sort((x, y) => pctOf(y) - pctOf(x)); else if (m === 'pct_asc') a.sort((x, y) => pctOf(x) - pctOf(y));
     else if (m === 'name') a.sort((x, y) => SY(x).name.localeCompare(SY(y).name, 'zh-Hans-CN')); else a.sort((x, y) => SY(x).code.localeCompare(SY(y).code));
     return a;
   };
-  const curCat = () => { const st = ST(); return st.mainGroup && st.groups.some((g) => g.id === st.mainGroup) ? st.mainGroup : 'all'; };
+  const isSmart = (id) => String(id).startsWith('smart:');
+  const curCat = () => { const st = ST(); const g = st.mainGroup; if (g === 'all' || (isSmart(g) && st.prefs.smartCats)) return g; return g && st.groups.some((x) => x.id === g) ? g : 'all'; };
   TD.curCat = curCat;
-  const rowHtml = (id) => {
-    const st = ST(); const s = SY(id); const sel = !st.settings && st.sel === id; const key = st.filter.trim(); const canDrag = !key && (st.sortBy || 'custom') === 'custom';
-    const pin = st.prefs.pinned.includes(id) ? `<span style="color:var(--t2);opacity:.8">${I('pin', 9)}</span>` : '';
-    return `<div class="srow ${sel ? 'sel' : ''}" draggable="${canDrag}" data-drag="${id}" data-act="selectItem" data-arg="${id}" data-ctx="item:${id}"><div class="l"><div class="nm">${s.name}${pin}</div><div class="cd num">${s.code}</div></div><div class="r">${TD.qtext(id, 'price')}<small>${TD.qtext(id, 'pct')}</small></div></div>`;
+  // 某分类的全部标的(智能分类由规则生成,不可编辑)
+  const catIds = (gid) => {
+    const st = ST(); const all = TD.allItems();
+    if (gid === 'all') return all;
+    if (gid === 'smart:pinned') return st.prefs.pinned.filter((id) => SY(id));
+    if (gid === 'smart:up') return [...all].sort((a, b) => pctOf(b) - pctOf(a)).slice(0, 10);
+    if (gid === 'smart:down') return [...all].sort((a, b) => pctOf(a) - pctOf(b)).slice(0, 10);
+    if (gid === 'smart:recent') return (st.recent || []).filter((id) => SY(id)).slice(0, 10);
+    const g = st.groups.find((x) => x.id === gid); return g ? g.items : [];
   };
-  // 当前分类下的标的列表(「全部」按分组分段显示)
+  // 分类汇总:涨 / 跌 / 平家数与平均涨幅
+  const catStat = (gid) => { const ids = catIds(gid); let up = 0, down = 0, flat = 0, sum = 0; ids.forEach((id) => { const p = pctOf(id); sum += p; if (p > 0.005) up++; else if (p < -0.005) down++; else flat++; }); return { n: ids.length, up, down, flat, avg: ids.length ? sum / ids.length : 0 }; };
+  const fmtPct = (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+  const avgHtml = (s) => `<span class="num ${TD.trend(s.avg)}">${fmtPct(s.avg)}</span>`;
+  // 汇总文案:counts=true 才带涨跌家数(只有三栏样式才显示)
+  const sumHtml = (s, counts) => { const m = ST().prefs.catSummary; if (m === 'none') return ''; return (counts && m === 'full' ? `<span class="up">↑${s.up}</span> <span class="down">↓${s.down}</span>${s.flat ? ` <span class="muted">−${s.flat}</span>` : ''} · ` : '') + '均 ' + avgHtml(s); };
+  const rowHtml = (id) => {
+    const st = ST(); const s = SY(id); const sel = !st.settings && st.sel === id; const key = st.filter.trim(); const canDrag = !key && (st.sortBy || 'custom') === 'custom' && !isSmart(curCat());
+    const pin = st.prefs.pinned.includes(id) ? `<span style="color:var(--t2);opacity:.8">${I('pin', 9)}</span>` : '';
+    const bell = (st.alerts || []).some((a) => a.sym === id && a.on) ? `<span style="color:var(--warn);opacity:.9">${I('bell', 9)}</span>` : '';
+    return `<div class="srow ${sel ? 'sel' : ''}" draggable="${canDrag}" data-drag="${id}" data-act="selectItem" data-arg="${id}" data-ctx="item:${id}"><div class="l"><div class="nm">${s.name}${pin}${bell}</div><div class="cd num">${s.code}</div></div><div class="r">${TD.qtext(id, 'price')}<small>${TD.qtext(id, 'pct')}</small></div></div>`;
+  };
   const listBody = () => {
     const st = ST(); const key = st.filter.trim(); const gid = curCat();
-    const f = (ids) => sortIds(ids.filter((id) => !key || TD.match(key, SY(id))));
+    const f = (ids) => { const m = ids.filter((id) => !key || TD.match(key, SY(id))); return gid === 'smart:up' || gid === 'smart:down' ? m : sortIds(m); };
     if (gid === 'all') {
       const out = st.groups.map((g) => { const it = f(g.items); return it.length ? `<div class="gh" data-ctx="group:${g.id}"><span>${g.name}</span><span>${g.items.length}</span></div>${it.map(rowHtml).join('')}` : ''; }).join('');
       return out || `<div class="pop-empty">没有匹配「${TD.esc(key)}」的自选</div>`;
     }
-    const g = st.groups.find((x) => x.id === gid); const it = f(g.items);
+    const it = f(catIds(gid));
     if (it.length) return it.map(rowHtml).join('');
-    if (key) { const other = TD.allItems().filter((id) => TD.match(key, SY(id))).length; return `<div class="pop-empty">「${g.name}」里没有匹配「${TD.esc(key)}」的标的${other ? `<br><button class="btn sm" style="margin-top:10px" data-act="pickCat" data-arg="all">在「全部」中查看 ${other} 个结果</button>` : ''}</div>`; }
+    if (key) { const other = TD.allItems().filter((id) => TD.match(key, SY(id))).length; return `<div class="pop-empty">「${catName()}」里没有匹配「${TD.esc(key)}」的标的${other ? `<br><button class="btn sm" style="margin-top:10px" data-act="pickCat" data-arg="all">在「全部」中查看 ${other} 个结果</button>` : ''}</div>`; }
+    if (isSmart(gid)) return `<div class="pop-empty">${gid === 'smart:pinned' ? '还没有固定的标的<br>在标的详情点图钉即可固定' : '暂无内容'}</div>`;
     return `<div class="pop-empty">这个分类还是空的<br><button class="btn sm primary" style="margin-top:10px" data-act="toggleAdd">${I('plus', 12)} 添加标的</button></div>`;
   };
-  const catName = () => { const g = ST().groups.find((x) => x.id === curCat()); return g ? g.name : '全部'; };
-  const catCount = () => { const g = ST().groups.find((x) => x.id === curCat()); return g ? g.items.length : TD.allItems().length; };
+  const catName = () => { const g = curCat(); const sm = SMART.find((x) => x[0] === g); if (sm) return sm[1]; const x = ST().groups.find((y) => y.id === g); return x ? x.name : '全部'; };
   const sortLabel = () => (TD.sortModes.find(([v]) => v === (ST().sortBy || 'custom')) || [])[1];
-  const sortMenu = () => `<div class="pop sortpop"><div class="pop-h">排序方式</div>${TD.sortModes.map(([v, t]) => `<div class="mi ${(ST().sortBy || 'custom') === v ? 'on' : ''}" data-act="setSort" data-arg="${v}"><span class="ck">${(ST().sortBy || 'custom') === v ? I('check', 12) : ''}</span>${t}</div>`).join('')}<div class="pop-f">非「自定义顺序」时,拖拽排序暂不可用</div></div>`;
-  // 中间的「标的列表」栏(三栏 / 轨道 / 分类条 共用)
-  const listCol = (withChips) => {
-    const st = ST(); const key = st.filter.trim(); const sorted = (st.sortBy || 'custom') !== 'custom';
-    const chips = withChips ? `<div class="chipbar">${[['all', '全部', TD.allItems().length], ...st.groups.map((g) => [g.id, g.name, g.items.length])].map(([id, n, c]) => `<button class="chip ${curCat() === id ? 'on' : ''}" data-act="pickCat" data-arg="${id}" ${id !== 'all' ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''}>${n}<i>${c}</i></button>`).join('')}</div>` : '';
+  const sortMenu = () => { const cur = ST().sortBy || 'custom'; return `<div class="pop sortpop"><div class="pop-h">排序方式</div>${TD.sortModes.map(([v, t]) => `<div class="mi ${cur === v ? 'on' : ''}" data-act="setSort" data-arg="${v}"><span class="ck">${cur === v ? I('check', 12) : ''}</span>${t}</div>`).join('')}<div class="pop-f">非「自定义顺序」时拖拽排序不可用;智能分类按规则固定排序</div></div>`; };
+  // 全部分类(含智能)用于下拉 / 胶囊
+  const catList = () => { const st = ST(); const a = [['all', '全部', TD.allItems().length, 'grid']]; st.groups.forEach((g) => a.push([g.id, g.name, g.items.length, 'folder'])); if (st.prefs.smartCats) SMART.forEach(([id, n, ic]) => a.push([id, n, catIds(id).length, ic])); return a; };
+  const titleMenu = () => `<div class="pop sortpop" style="left:10px;right:auto;width:200px">${catList().map(([id, n, c]) => `<div class="mi ${curCat() === id ? 'on' : ''}" data-act="pickCat" data-arg="${id}"><span class="ck">${curCat() === id ? I('check', 12) : ''}</span>${n}<span class="muted" style="margin-left:auto;font-size:11px">${c}</span></div>`).join('')}</div>`;
+  // 中间的「标的列表」栏;chipsBar=true 时顶部带分类胶囊;titleDd=true 时标题可点开分类菜单(分类栏已收起为「仅标题」)
+  const listCol = (chipsBar, titleDd) => {
+    const st = ST(); const key = st.filter.trim(); const sorted = (st.sortBy || 'custom') !== 'custom'; const sm = catStat(curCat()); const es = effStyle();
+    const chips = chipsBar ? `<div class="chipbar">${catList().map(([id, n, c, ic]) => { const s = catStat(id); const ctx = id !== 'all' && !isSmart(id) ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''; return `<button class="chip ${curCat() === id ? 'on' : ''}" data-act="pickCat" data-arg="${id}" ${ctx}>${isSmart(id) ? I(ic, 11) : ''}${n}<i>${c}</i>${st.prefs.catSummary !== 'none' ? `<em class="${TD.trend(s.avg)}">${fmtPct(s.avg)}</em>` : ''}</button>`; }).join('')}</div>` : '';
+    const title = titleDd ? `<button class="tdd" data-act="toggle" data-k="catMenuOpen"><b>${catName()}</b>${I('chevd', 12)}</button>` : `<b>${catName()}</b>`;
+    const sub = `${sm.n} 个标的${st.prefs.catSummary !== 'none' ? ` · ${sumHtml(sm, es === 'full')}` : ''}`;
     return `<section class="mw-lcol">
-      ${withChips ? '' : `<div class="lhead"><div class="lt"><b>${catName()}</b><span class="muted">${catCount()} 个标的</span></div><div class="lacts"><button class="ibtn tip ${sorted ? 'on' : ''}" data-tip="排序:${sortLabel()}" data-act="toggle" data-k="sortOpen">${I('grip')}</button><button class="ibtn tip ${st.addOpen ? 'on' : ''}" data-tip="添加到「${catName()}」" data-act="toggleAdd">${I('plus')}</button></div></div>`}
+      ${chipsBar ? '' : `<div class="lhead"><div class="lt">${title}<span class="muted">${sub}</span></div><div class="lacts"><button class="ibtn tip ${sorted ? 'on' : ''}" data-tip="排序:${sortLabel()}" data-act="toggle" data-k="sortOpen">${I('grip')}</button><button class="ibtn tip ${st.addOpen ? 'on' : ''}" data-tip="添加到「${catName()}」" data-act="toggleAdd">${I('plus')}</button></div></div>`}
       ${chips}
-      <div class="search"><label class="field">${I('search')}<input data-bind="filter" placeholder="${withChips ? '过滤:名称 / 代码 / 拼音' : `在「${catName()}」中过滤`}" value="${TD.esc(st.filter)}">${key ? `<span class="clr" data-act="set" data-k="filter" data-v="">${I('x')}</span>` : ''}${withChips ? `<span class="clr tip ${sorted ? 'sorton' : ''}" data-tip="排序:${sortLabel()}" data-act="toggle" data-k="sortOpen" style="display:grid">${I('grip', 13)}</span>` : ''}</label></div>
+      <div class="search"><label class="field">${I('search')}<input data-bind="filter" placeholder="${chipsBar ? '过滤:名称 / 代码 / 拼音' : `在「${catName()}」中过滤`}" value="${TD.esc(st.filter)}">${key ? `<span class="clr" data-act="set" data-k="filter" data-v="">${I('x')}</span>` : ''}${chipsBar ? `<span class="clr tip ${sorted ? 'sorton' : ''}" data-tip="排序:${sortLabel()}" data-act="toggle" data-k="sortOpen" style="display:grid">${I('grip', 13)}</span>` : ''}</label></div>
       <div class="mw-list">${listBody()}</div>
-      ${st.sortOpen ? sortMenu() : ''}
+      ${st.sortOpen ? sortMenu() : ''}${st.catMenuOpen && titleDd ? titleMenu() : ''}
     </section>`;
   };
   const catRows = () => {
-    const st = ST(); const cur = curCat();
-    const row = (id, name, n, icon) => `<div class="catrow ${cur === id ? 'sel' : ''}" data-act="pickCat" data-arg="${id}" ${id !== 'all' ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''}><span class="ci">${I(icon, 15)}</span><span class="cn">${name}</span><span class="cc">${n}</span></div>`;
-    return `${row('all', '全部', TD.allItems().length, 'grid')}<div class="catsep"></div>${st.groups.map((g) => row(g.id, g.name, g.items.length, 'folder')).join('')}<div class="catrow add" data-act="openGroups"><span class="ci">${I('plus', 15)}</span><span class="cn">新建分类…</span></div>`;
+    const st = ST(); const cur = curCat(); const sumOn = st.prefs.catSummary !== 'none';
+    const row = (id, name, icon) => { const s = catStat(id); const ctx = id !== 'all' && !isSmart(id) ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''; return `<div class="catrow ${cur === id ? 'sel' : ''} ${sumOn ? 'two' : ''}" data-act="pickCat" data-arg="${id}" ${ctx}><span class="ci">${I(icon, 15)}</span><div class="cm"><span class="cn">${name}</span>${sumOn ? `<small class="cs">${sumHtml(s, true)}</small>` : ''}</div><span class="cc">${s.n}</span></div>`; };
+    return `${row('all', '全部', 'grid')}<div class="catsep"></div>${st.groups.map((g) => row(g.id, g.name, 'folder')).join('')}<div class="catrow add" data-act="openGroups"><span class="ci">${I('plus', 15)}</span><div class="cm"><span class="cn">新建分类…</span></div></div>` +
+      (st.prefs.smartCats ? `<div class="catsep"></div><div class="cathead">智能分类</div>${SMART.map(([id, n, ic]) => row(id, n, ic)).join('')}` : '');
   };
   const railRows = () => {
-    const st = ST(); const cur = curCat();
-    const row = (id, name, n, short) => `<div class="railitem ${cur === id ? 'sel' : ''}" data-act="pickCat" data-arg="${id}" ${id !== 'all' ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''} title="${name} · ${n}"><span class="rb">${short}<i>${n}</i></span><small>${name}</small></div>`;
-    return row('all', '全部', TD.allItems().length, I('grid', 18)) + st.groups.map((g) => row(g.id, g.name, g.items.length, TD.esc(/^[\x00-\x7f]+$/.test(g.name) ? g.name.slice(0, 3) : [...g.name].slice(0, 2).join('')))).join('') + `<div class="railitem" data-act="openGroups" title="新建分类"><span class="rb add">${I('plus', 16)}</span><small>新建</small></div>`;
+    const st = ST(); const cur = curCat(); const sumOn = st.prefs.catSummary !== 'none';
+    const row = (id, name, n, short, ctxOk) => { const s = catStat(id); return `<div class="railitem ${cur === id ? 'sel' : ''}" data-act="pickCat" data-arg="${id}" ${ctxOk ? `data-ctx="group:${id}" data-dropcat="${id}"` : ''} title="${name} · ${n} 个"><span class="rb">${short}<i>${n}</i></span><small>${name}</small>${sumOn ? `<em class="${TD.trend(s.avg)}">${fmtPct(s.avg)}</em>` : ''}</div>`; };
+    const ab = (g) => TD.esc(/^[\x00-\x7f]+$/.test(g.name) ? g.name.slice(0, 3) : [...g.name].slice(0, 2).join(''));
+    return row('all', '全部', TD.allItems().length, I('grid', 18), false) + st.groups.map((g) => row(g.id, g.name, g.items.length, ab(g), true)).join('') + `<div class="railitem" data-act="openGroups" title="新建分类"><span class="rb add">${I('plus', 16)}</span><small>新建</small></div>` +
+      (st.prefs.smartCats ? `<div class="railsep"></div>${SMART.map(([id, n, ic]) => row(id, n, catIds(id).length, I(ic, 18), false)).join('')}` : '');
   };
-  TD.actions.pickCat = (el) => { ST().mainGroup = el.dataset.arg; ST().filter = ''; ST().sortOpen = false; ST().settings = false; TD.save(); TD.render(); };
+  TD.actions.pickCat = (el) => { const st = ST(); st.mainGroup = el.dataset.arg; st.filter = ''; st.sortOpen = false; st.catMenuOpen = false; st.settings = false; TD.save(); TD.render(); };
   TD.actions.setSort = (el) => { ST().sortBy = el.dataset.arg; ST().sortOpen = false; TD.save(); TD.render(); };
 
-  const addPop = (left) => { const st = ST(); return st.addOpen ? `<div class="pop" style="left:${left}px;top:50px;width:340px"><div class="row" style="padding:10px"><span class="muted" style="font-size:12px">加入分类</span><select data-bind="addGroupId" style="border-radius:6px;border:.5px solid var(--sep);background:var(--win);padding:2px 6px;width:130px">${st.groups.map((g) => `<option value="${g.id}" ${g.id === st.addGroupId ? 'selected' : ''}>${g.name}</option>`).join('')}</select></div>
-      <div style="padding:0 10px 8px"><label class="field">${I('search')}<input data-bind="addQuery" placeholder="搜索 代码 / 名称 / 拼音" value="${TD.esc(st.addQuery)}" autofocus></label></div><div style="border-top:.5px solid var(--sep);height:300px;overflow:auto">${st.addQuery.trim() ? TD.searchHtml(st.addQuery, st.addGroupId) : '<div style="padding:14px;font-size:12px;color:var(--t2)">输入拼音首字母、中文名称或 6 位代码,自动识别沪 / 深 / 北交所。</div>'}</div></div>` : ''; };
+  const addPop = (left) => { const st = ST(); return st.addOpen ? `<div class="pop" style="left:${left}px;top:50px;width:340px"><div class="row" style="padding:10px"><span class="muted" style="font-size:12px">加入分类</span><select data-bind="addGroupId" style="border-radius:6px;border:.5px solid var(--sep);background:var(--win);padding:2px 6px;width:130px">${st.groups.map((g) => `<option value="${g.id}" ${g.id === st.addGroupId ? 'selected' : ''}>${g.name}</option>`).join('')}</select><button class="btn sm plain" style="margin-left:auto" data-act="openBatch">批量添加…</button></div>
+      <div style="padding:0 10px 8px"><label class="field">${I('search')}<input data-bind="addQuery" placeholder="搜索 代码 / 名称 / 拼音" value="${TD.esc(st.addQuery)}" autofocus></label></div><div style="border-top:.5px solid var(--sep);height:300px;overflow:auto">${st.addQuery.trim() ? TD.searchHtml(st.addQuery, st.addGroupId) : '<div style="padding:14px;font-size:12px;color:var(--t2)">输入拼音首字母、中文名称或 6 位代码,自动识别沪 / 深 / 北交所。<br>一次要加很多?点右上「批量添加…」粘贴代码列表。</div>'}</div></div>` : ''; };
   const sideFoot = () => { const st = ST(); const upd = st.update.s === 'available'; return `<div class="sidefoot"><button class="ibtn tip ${st.settings ? 'on' : ''}" data-tip="${upd ? '偏好设置 (⌘,) · 有新版本可更新' : '偏好设置 (⌘,)'}" data-act="toggleSettings" style="${st.settings ? 'color:var(--accent)' : ''}">${I('sliders')}${upd ? '<i class="reddot"></i>' : ''}</button><span>${TD.allItems().length} 个标的 · ${st.groups.length} 个分类</span></div>`; };
-  const detailPane = (hiddenSide) => { const st = ST(); return `<section class="mw-main"><div class="mw-top">${hiddenSide ? '<div class="tl" style="margin-right:6px"><i></i><i></i><i></i></div>' : ''}<button class="ibtn tip" data-tip="显示 / 隐藏分类与列表" data-act="toggle" data-k="sideHidden">${I('sidebar')}</button><span>${st.settings ? '偏好设置' : 'TrendDash'}</span></div>
+  // 样式菜单:展开样式 / 收起后样式 / 汇总信息,与「设置 → 主窗口」同一份偏好
+  const styleMenu = () => { const p = ST().prefs; const opt = (k, v, t, hint) => `<div class="mi ${p[k] === v ? 'on' : ''}" data-act="set" data-k="prefs.${k}" data-v="${v}"><span class="ck">${p[k] === v ? I('check', 12) : ''}</span>${t}${hint ? `<span class="muted" style="margin-left:auto;font-size:10.5px">${hint}</span>` : ''}</div>`;
+    return `<div class="pop stylepop"><div class="pop-h">分类栏 · 展开时</div>${opt('catStyle', 'full', '三栏(完整分类栏)')}${opt('catStyle', 'rail', '窄轨道')}${opt('catStyle', 'chips', '分类条(胶囊)')}<div class="pop-h" style="margin-top:4px">收起后显示为</div>${opt('catCollapsedStyle', 'rail', '窄轨道')}${opt('catCollapsedStyle', 'chips', '分类条(胶囊)')}${opt('catCollapsedStyle', 'hidden', '仅标题下拉')}<div class="pop-h" style="margin-top:4px">分类汇总</div>${opt('catSummary', 'full', '涨跌家数 + 平均涨幅', '仅三栏有家数')}${opt('catSummary', 'avg', '仅平均涨幅')}${opt('catSummary', 'none', '不显示')}<div class="pop-f">更多选项见 设置 → 主窗口</div></div>`; };
+  const detailPane = () => { const st = ST(); const p = st.prefs; return `<section class="mw-main"><div class="mw-top"><button class="ibtn tip" data-tip="${p.catCollapsed ? '展开' : '收起'}分类栏 (⌥⌘S)" data-act="toggle" data-k="prefs.catCollapsed">${I('sidebar')}</button><button class="ibtn tip ${st.styleOpen ? 'on' : ''}" data-tip="分类栏样式与汇总" data-act="toggle" data-k="styleOpen">${I('grid')}</button><span>${st.settings ? '偏好设置' : 'TrendDash'}</span>${st.styleOpen ? styleMenu() : ''}</div>
       <div class="mw-scroll" id="mwScroll">${st.settings ? TD.settingsHtml() : TD.detailHtml()}</div></section>`; };
   const tools = () => { const st = ST(); return `<div class="tools"><button class="ibtn tip ${st.addOpen ? 'on' : ''}" data-tip="搜索并添加自选" data-act="toggleAdd">${I('plus')}</button><button class="ibtn tip" data-tip="管理分类" data-act="openGroups">${I('foldergear')}</button></div>`; };
+  const tlb = (withTools) => `<div class="tlbar"><div class="tl"><i></i><i></i><i></i></div>${withTools ? tools() : ''}</div>`;
 
   const mainClassic0 = TD.mainWindow;
+  TD.mainModes = [['tri', '新:可收起的分类栏'], ['classic', '旧:单栏按分组堆叠']];
   TD.mainWindow = (o = {}) => {
-    const st = ST(); const lay = st.mainLayout || 'tri'; if (lay === 'classic') return mainClassic0(o);
-    const hidden = !!st.sideHidden; const h = o.height ? `height:${o.height}px;` : '';
-    let side = '';
-    if (!hidden) {
-      if (lay === 'tri') side = `<aside class="mw-cat"><div class="tlbar"><div class="tl"><i></i><i></i><i></i></div>${tools()}</div><div class="catlist">${catRows()}</div>${sideFoot()}</aside>${listCol(false)}`;
-      else if (lay === 'rail') side = `<aside class="mw-rail"><div class="tlbar"><div class="tl"><i></i><i></i><i></i></div></div><div class="raillist">${railRows()}</div><div class="railfoot"><button class="ibtn tip ${st.settings ? 'on' : ''}" data-tip="偏好设置 (⌘,)" data-act="toggleSettings" style="${st.settings ? 'color:var(--accent)' : ''}">${I('sliders')}</button></div></aside>${listCol(false)}`;
-      else side = `<aside class="mw-side tabs"><div class="tlbar"><div class="tl"><i></i><i></i><i></i></div>${tools()}</div>${listCol(true)}${sideFoot()}</aside>`;
-    }
-    return `<div class="mainwin lay-${lay}" style="${h}">${side}${detailPane(hidden)}${addPop(lay === 'rail' ? 80 : 62)}${TD.modalHtml('main')}</div>`;
+    const st = ST(); if (st.mainLayout === 'classic') return mainClassic0(o);
+    const es = effStyle(); const h = o.height ? `height:${o.height}px;` : '';
+    let side;
+    if (es === 'full') side = `<aside class="mw-cat">${tlb(true)}<div class="catlist">${catRows()}</div>${sideFoot()}</aside>${listCol(false, false)}`;
+    else if (es === 'rail') side = `<aside class="mw-rail">${tlb(false)}<div class="raillist">${railRows()}</div><div class="railfoot"><button class="ibtn tip ${st.settings ? 'on' : ''}" data-tip="偏好设置 (⌘,)" data-act="toggleSettings" style="${st.settings ? 'color:var(--accent)' : ''}">${I('sliders')}</button></div></aside>${listCol(false, false)}`;
+    else if (es === 'chips') side = `<aside class="mw-side tabs">${tlb(true)}${listCol(true, false)}${sideFoot()}</aside>`;
+    else side = `<aside class="mw-side tabs">${tlb(true)}${listCol(false, true)}${sideFoot()}</aside>`;
+    return `<div class="mainwin lay-${es}" style="${h}">${side}${detailPane()}${addPop(es === 'rail' ? 80 : 62)}${TD.modalHtml('main')}</div>`;
   };
 
   /* ---------- 右键菜单定义 ---------- */
@@ -322,7 +403,7 @@
 
   /* ---------- 动作 ---------- */
   const A = TD.actions; const R = () => TD.render();
-  A.selectItem = (el) => { ST().sel = el.dataset.arg; ST().settings = false; ST().chartMode = 'minute'; ST().viewState = ST().viewState === 'empty' ? 'normal' : ST().viewState; R(); };
+  A.selectItem = (el) => { const st0 = ST(); st0.recent = [el.dataset.arg, ...(st0.recent || []).filter((x) => x !== el.dataset.arg)].slice(0, 10); ST().sel = el.dataset.arg; ST().settings = false; ST().chartMode = 'minute'; ST().viewState = ST().viewState === 'empty' ? 'normal' : ST().viewState; R(); };
   A.toggleSettings = () => { ST().settings = !ST().settings; R(); };
   A.gotoSettings = () => { ST().settings = true; TD.go(['main', 'scene', 'settings'].includes(ST().page) ? ST().page : 'main'); };
   A.gotoPage = (el) => { ST().settings = false; TD.go(el.dataset.arg); };
@@ -381,6 +462,31 @@
     const r = e.target.closest && e.target.closest('[data-drag]'); if (!r) return; e.preventDefault(); const src = e.dataTransfer.getData('text/plain'); const dst = r.dataset.drag; if (src === dst) return;
     const gs = TD.groupOf(src); gs.items = gs.items.filter((x) => x !== src); const gd = TD.groupOf(dst); gd.items.splice(gd.items.indexOf(dst), 0, src); TD.save(); TD.toast('已调整顺序'); R();
   });
+  /* ---------- 提醒 / 批量添加 / 键盘 ---------- */
+  TD.actions.openAlert = (el) => { ST().modal = { type: 'alert', scope: ST().page === 'overlays' ? 'site' : 'main', arg: el.dataset.arg }; ST().alertForm = { kind: 'price_ge', value: '', repeat: 'once' }; TD.render(); };
+  TD.actions.addAlert = (el) => { const st = ST(); const f = st.alertForm; st.alerts = st.alerts || []; st.alerts.push({ id: 'a' + Date.now(), sym: el.dataset.arg, kind: f.kind, value: Number(f.value), repeat: f.repeat, on: true }); f.value = ''; TD.save(); TD.toast('已添加提醒'); TD.render(); };
+  TD.actions.delAlert = (el) => { ST().alerts = (ST().alerts || []).filter((a) => a.id !== el.dataset.arg); TD.save(); TD.render(); };
+  TD.actions.toggleAlert = (el) => { const a = (ST().alerts || []).find((x) => x.id === el.dataset.arg); if (a) a.on = !a.on; TD.save(); TD.render(); };
+  TD.actions.fireAlert = (el) => { const a = (ST().alerts || []).find((x) => x.id === el.dataset.arg); if (!a) return; const sy = SY(a.sym); TD.sysNotice(`TrendDash · ${sy.name}`, `${alertText(a)} 已触发,现价 ${TD.val(a.sym, 'price')}(${TD.val(a.sym, 'pct')})`); };
+  TD.actions.testNotice = () => TD.sysNotice('TrendDash · 测试通知', '这是一条系统通知。真实提醒会走 macOS 通知中心,而不是应用内弹窗。');
+  TD.actions.openBatch = () => { const st = ST(); st.addOpen = false; st.batch = { text: '', target: st.mainGroup && st.groups.some((g) => g.id === st.mainGroup) ? st.mainGroup : st.addGroupId }; st.modal = { type: 'batch', scope: st.page === 'overlays' ? 'site' : 'main' }; TD.render(); };
+  TD.actions.batchSample = () => { ST().batch.text = '600519, 000858\n贵州茅台 腾讯控股\nzgpa 300750 abc123'; TD.render(); };
+  TD.actions.doBatch = () => { const st = ST(); const res = TD.batchParse(st.batch.text || '', st.batch.target).filter((r) => r.st === 'ok'); const g = st.groups.find((x) => x.id === st.batch.target); res.forEach((r) => g.items.push(r.id)); st.modal = null; TD.save(); TD.toast(`已加入 ${res.length} 个标的到「${g.name}」`); TD.render(); };
+  // 主窗口键盘(原型里用 Ctrl 代替 ⌘,避免与浏览器快捷键冲突;真实应用使用 ⌘)
+  document.addEventListener('keydown', (e) => {
+    const st = ST(); if (!['main', 'layouts'].includes(st.page) || st.modal) return; const tag = (e.target.tagName || '').toLowerCase(); const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && /^[0-9]$/.test(e.key)) { e.preventDefault(); const l = catList(); const t = e.key === '0' ? l[0] : l[Number(e.key)]; if (t) TD.actions.pickCat({ dataset: { arg: t[0] } }); return; }
+    if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); if (e.shiftKey) TD.actions.openBatch(); else TD.actions.toggleAdd(); return; }
+    if (e.altKey && mod && e.key.toLowerCase() === 's') { e.preventDefault(); TD.set('prefs.catCollapsed', !st.prefs.catCollapsed); return; }
+    if (typing) return;
+    if (e.key === '/') { e.preventDefault(); const f = document.querySelector('.mw-lcol .search input'); if (f) f.focus(); return; }
+    if (e.key === ' ') { e.preventDefault(); TD.actions.toggleFloat({ dataset: { arg: st.sel } }); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); const ids = [...document.querySelectorAll('.mw-lcol .srow')].map((r) => r.dataset.arg); const i = ids.indexOf(st.sel); const n = ids[Math.max(0, Math.min(ids.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]; if (n) TD.actions.selectItem({ dataset: { arg: n } });
+    }
+  });
+
   // 分组名称即时编辑(不整页重绘,避免输入框失焦)
   document.addEventListener('input', (e) => { const el = e.target; if (el.dataset && el.dataset.grpName) { const g = ST().groups.find((x) => x.id === el.dataset.grpName); if (g) { g.name = el.value; TD.save(); } } });
   // 悬浮窗分类面板:鼠标离开 0.6s 自动收起

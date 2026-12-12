@@ -86,7 +86,7 @@
     render() {
       const st = ST(); const kinds = [['sh600519', 'A 股(五档)'], ['sh000001', 'A 股指数'], ['gDJIA', '全球指数'], ['fuGC00Y', '外盘期货'], ['fuAU0', '国内期货'], ['tvXAU', '现货黄金'], ['sh588170', 'ETF']];
       return `<div class="row wrap" style="margin-bottom:12px;gap:14px"><span class="muted">品种类型</span><div class="seg">${kinds.map(([id, t]) => `<button class="${st.sel === id && !st.settings ? 'on' : ''}" data-act="selectItem" data-arg="${id}">${t}</button>`).join('')}</div></div>
-        <div class="row wrap" style="margin-bottom:14px;gap:14px"><span class="muted">图表状态</span>${TD.seg('viewState', [['normal', '正常'], ['loading', '加载中'], ['fail', '加载失败'], ['closed', '休市'], ['empty', '未选中']])}</div>
+        <div class="row wrap" style="margin-bottom:14px;gap:14px"><span class="muted">图表状态</span>${TD.seg('viewState', [['normal', '交易中'], ['pre', '集合竞价'], ['lunch', '午休'], ['post', '盘后'], ['closed', '周末休市'], ['holiday', '节假日休市'], ['loading', '加载中'], ['fail', '加载失败'], ['empty', '未选中']])}</div>
         ${TD.mainWindow({ height: 700 })}
         ${sec('标注与交互规格', '', tbl(['#', '区域', '设计与交互', 'MyGO 组件'], [
           [num(1), '窗口工具栏', '+ 添加自选(弹出搜索层)· 管理分组(sheet)· 显示/隐藏侧栏;图标按钮聚焦无蓝色焦点环', 'ui.Toolbar · ui.Popover · ui.Dialog'],
