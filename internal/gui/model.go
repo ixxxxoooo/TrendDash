@@ -158,7 +158,7 @@ func NewModel(env Env) (*Model, error) {
 	m.GroupsSig = ui.NewSignalFunc(m.Watch.Groups(), func(a, b []core.WatchGroup) bool { return reflect.DeepEqual(a, b) })
 	m.StatusSig = ui.NewSignalFunc(m.Store.Status(), func(a, b core.StoreStatus) bool { return a == b })
 	m.NowSig = ui.NewSignal(m.now().Truncate(time.Second))
-	m.Sel = ui.NewSignal("")
+	m.Sel = ui.NewSignal(m.Prefs.Get().LastSymbol) // 上次选中的标的;已不在自选里时由主窗口自动落到第一个
 	m.Settings = ui.NewSignal(false)
 	m.SettingsJump = ui.NewSignal("")
 	m.Update = ui.NewSignalFunc(UpdateState{}, func(a, b UpdateState) bool { return a == b })

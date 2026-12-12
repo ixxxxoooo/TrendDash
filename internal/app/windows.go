@@ -207,8 +207,11 @@ func (a *App) rememberFloatingOrigin(w *mygo.Window) {
 			if a.float != w {
 				return
 			}
+			// 记住的是「卡片」左上角:分类面板展开时窗口会向左加宽,不能把加宽后的左边缘当作位置。
 			x, y := w.Position()
-			fx, fy := float64(x), float64(y)
+			ww, _ := w.Size()
+			cardW, _ := a.floatingSizeNow(a.m.Prefs.Get())
+			fx, fy := float64(x+ww-int(cardW+0.5)), float64(y)
 			a.m.UpdatePrefs(func(p *corePrefs) { p.FloatingOriginX, p.FloatingOriginY = &fx, &fy })
 		})
 	})

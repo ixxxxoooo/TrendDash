@@ -12,17 +12,12 @@ import (
 // 设计要点(为什么以前会卡顿):
 //  1. 展开 / 收起必须是「高度动画」,不能让内容瞬间出现再把下面的行顶下去;
 //  2. 出入场只动 transform / opacity / 高度,颜色另走一条短曲线;
-//  3. 悬停有「停留」与「离开宽限」两段延迟,鼠标划过列表时不会逐行抖动;
+//  3. 展开只由点击触发(悬停不再自动展开),鼠标划过列表时整列不会随之伸缩抖动;
 //  4. 展开前就开始加载数据,展开时内容已就位,不会在动画途中又长高一次。
 const (
 	durExpand   = 300 * time.Millisecond // --dur-expand
 	durCollapse = 220 * time.Millisecond // --dur-collapse
 	durFade     = 180 * time.Millisecond // --dur-fade
-
-	dwellPopover = 350 * time.Millisecond // --dwell-popover:悬停多久才展开(菜单栏弹窗)
-	dwellFloat   = 250 * time.Millisecond // --dwell-float:悬停多久才展开(悬浮窗)
-	dwellSwitch  = 120 * time.Millisecond // 已有行展开时,切到另一行的等待(悬浮窗)
-	leaveGrace   = 100 * time.Millisecond // --leave-grace:离开后多久才收起(鼠标掠过缝隙不闪)
 )
 
 var (

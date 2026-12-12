@@ -23,9 +23,8 @@ func (m *Model) PopoverView() func() {
 		c := ui.Current()
 		m.installTheme(c)
 		query := ui.NewSignal("")
-		groupID := ui.NewSignal("")
-		clickOpen := ui.NewSignal("") // 点击展开的行(WatchItem ID)
-		hot := ui.NewSignal("")       // 悬停展开的行
+		groupID := ui.NewSignal(m.Prefs.Get().PopoverGroupID) // 记住上次停留的分组
+		clickOpen := ui.NewSignal("")                         // 点击展开的行(WatchItem ID)
 		sv := m.newSearchVM(query)
 		vib := c.Vibrancy()
 
@@ -82,8 +81,8 @@ func (m *Model) PopoverView() func() {
 					})
 				})
 			}, func() {
-				m.popoverGroupChips(groupID, curGroup, clickOpen, hot)
-				m.popoverList(c, curGroup, clickOpen, hot)
+				m.popoverGroupChips(groupID, curGroup, clickOpen)
+				m.popoverList(c, curGroup, clickOpen)
 			})
 
 			hairline()
@@ -116,20 +115,20 @@ func searchField(query *ui.Signal[string], placeholder string) ui.Element {
 }
 
 // popoverGroupChips 分组胶囊标签,横向可滚动。
-func (m *Model) popoverGroupChips(groupID *ui.Signal[string], cur *ui.Memo[string], clickOpen, hot *ui.Signal[string]) {
+func (m *Model) popoverGroupChips(groupID *ui.Signal[string], cur *ui.Memo[string], clickOpen *ui.Signal[string]) {
 	ui.Row().Style(s.Overflow(s.ScrollX), s.Gap(6), s.PaddingX(10), s.PaddingY(6), s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 		ui.For(m.GroupsSig.Get, func(g core.WatchGroup) string { return g.ID }, func(g core.WatchGroup) {
 			chip(g.Name, func() bool { return cur.Get() == g.ID }, func() {
 				groupID.Set(g.ID)
 				clickOpen.Set("")
-				hot.Set("")
+				m.UpdatePrefs(func(p *core.PrefsData) { p.PopoverGroupID = g.ID })
 			})
 		})
 	})
 }
 
 // popoverList 自选列表区:空分组给出提示,否则是最高 372 的滚动列表。
-func (m *Model) popoverList(c *ui.Context, cur *ui.Memo[string], clickOpen, hot *ui.Signal[string]) {
+func (m *Model) popoverList(c *ui.Context, cur *ui.Memo[string], clickOpen *ui.Signal[string]) {
 	items := ui.NewMemoFunc(func() []core.WatchItem {
 		id := cur.Get()
 		for _, g := range m.GroupsSig.Get() {
@@ -155,30 +154,24 @@ func (m *Model) popoverList(c *ui.Context, cur *ui.Memo[string], clickOpen, hot 
 	}, func() {
 		ui.ScrollView().Style(s.MaxHeight(372), s.Width(s.Fill), s.PaddingY(2), s.Grow(0)).Children(func() {
 			ui.For(items.Get, func(it core.WatchItem) string { return it.ID }, func(it core.WatchItem) {
-				m.popoverRow(c, it, clickOpen, hot)
+				m.popoverRow(c, it, clickOpen)
 			})
 		})
 	})
 }
 
-// popoverRow 一行自选:名称/代码、现价、涨跌幅徽章;悬停 350ms 或点击展开分时缩略图与开高低额。
-func (m *Model) popoverRow(c *ui.Context, it core.WatchItem, clickOpen, hot *ui.Signal[string]) {
+// popoverRow 一行自选:名称/代码、现价、涨跌幅徽章;点击展开 / 收起分时缩略图与开高低额。
+// 悬停只高亮底色、不再自动展开:鼠标上下划过列表时整列不会随之伸缩抖动,展开完全由点击决定。
+func (m *Model) popoverRow(c *ui.Context, it core.WatchItem, clickOpen *ui.Signal[string]) {
 	full := it.Symbol.Full()
 	q := m.Quote(full)
 	minimal := ui.NewMemo(func() bool { return m.PrefsSig.Get().PopoverMinimal })
 	pinned := ui.NewMemo(func() bool { return contains(m.PrefsSig.Get().Pinned, full) })
-	expanded := ui.NewMemo(func() bool { return clickOpen.Get() == it.ID || hot.Get() == it.ID })
-	var cancelHover func()
-	stopTimer := func() {
-		if cancelHover != nil {
-			cancelHover()
-			cancelHover = nil
-		}
-	}
+	expanded := ui.NewMemo(func() bool { return clickOpen.Get() == it.ID })
 
 	ui.Watch(expanded.Get, func(on, _ bool) {
 		if on {
-			m.LoadSpark(full) // 点击展开(不经过悬停)时的兜底;重复调用会被去重
+			m.LoadSpark(full) // 展开时按需加载分时;重复调用会被去重
 		}
 	})
 
@@ -186,28 +179,9 @@ func (m *Model) popoverRow(c *ui.Context, it core.WatchItem, clickOpen, hot *ui.
 		s.Width(s.Fill), s.PaddingX(4), s.Radius(6),
 		s.When(expanded.Get, s.Background(colCard)),
 		fadeColors, s.Hover(s.Background(colCard)),
-	).OnHover(func(in bool) {
-		stopTimer()
-		if in {
-			// 一进入就开始加载分时:350ms 停留之后展开时数据通常已就位,
-			// 不会在展开动画途中内容又变高一次(那就是「跳一下」)。
-			m.LoadSpark(full)
-			if hot.Peek() != it.ID {
-				cancelHover = c.After(dwellPopover, func() { hot.Set(it.ID) })
-			}
-		} else if hot.Peek() == it.ID {
-			// 离开后留 100ms 宽限:鼠标掠过行间缝隙或抖动一下,不会收起又展开。
-			id := it.ID
-			cancelHover = c.After(leaveGrace, func() {
-				if hot.Peek() == id {
-					hot.Set("")
-				}
-			})
-		}
-	}).OnClick(func() {
+	).OnClick(func() {
 		if clickOpen.Peek() == it.ID {
 			clickOpen.Set("")
-			hot.Set("")
 		} else {
 			clickOpen.Set(it.ID)
 		}
@@ -360,7 +334,7 @@ func (m *Model) popoverFooter() {
 			ui.Text(func() string { return "· " + m.StatusSig.Get().ActiveSource.DisplayName() }).Style(s.NoWrap(true))
 		})
 		ui.Spacer()
-		plainIconBtn("gear", "偏好设置", 12, func() {
+		plainIconBtn("sliders", "偏好设置", 12, func() {
 			if m.Hooks.OpenSettings != nil {
 				m.Hooks.OpenSettings("")
 			}

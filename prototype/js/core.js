@@ -19,7 +19,9 @@
 
   /* ---------- 内联图标(SF Symbols 风格的线性简化版) ---------- */
   const IC = {
+    minus: '<path d="M5 12h14"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
     sidebar: '<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9.5 4.5v15"/>',
     foldergear: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>',
@@ -85,6 +87,19 @@
     ['fuHG00Y', 'COMEX铜', 'HG00Y', 'COMEX', 'future', 'gfut', 5.842, 0.55, 3, 'COMEXT', { vol: '--', src: '新浪', fill: 0.8, ex: 'COMEX' }],
     ['fuJM0', '焦煤', 'JM0', 'DCE', 'future', 'cnfut', 1320.5, -0.88, 1, 'JM', { vol: '112.6万手', oi: '58.2万手', src: '东财', ex: '大商所' }],
     ['fuJ0', '焦炭', 'J0', 'DCE', 'future', 'cnfut', 1910.0, -0.52, 1, 'JT', { vol: '18.4万手', oi: '4.2万手', src: '东财', ex: '大商所' }],
+    // 以下为旧版(StockMenuBar)自选里有、当前版本补进来的标的
+    ['sz000001', '平安银行', '000001', 'SZ', 'stock', 'cn', 11.62, 0.43, 2, 'PAYH', { vol: '98.3万手', amt: '11.4亿', turn: '0.51%', src: '腾讯' }],
+    ['sh510300', '沪深300ETF', '510300', 'SH', 'etf', 'cn', 4.452, -1.18, 3, 'HS300ETF', { vol: '312.6万手', amt: '13.9亿', turn: '1.02%', src: '腾讯' }],
+    ['sz159915', '创业板ETF', '159915', 'SZ', 'etf', 'cn', 2.331, -2.71, 3, 'CYBETF', { vol: '286.4万手', amt: '6.7亿', turn: '2.30%', src: '腾讯' }],
+    ['sh518880', '黄金ETF华安', '518880', 'SH', 'etf', 'cn', 9.108, 1.46, 3, 'HJETFHA', { vol: '74.1万手', amt: '6.8亿', turn: '3.65%', src: '腾讯' }],
+    ['sh601168', '西部矿业', '601168', 'SH', 'stock', 'cn', 23.74, 1.92, 2, 'XBKY', { vol: '36.5万手', amt: '8.7亿', turn: '1.53%', src: '腾讯' }],
+    ['sh588000', '科创50ETF华夏', '588000', 'SH', 'etf', 'cn', 1.386, -1.52, 3, 'KC50ETFHX', { vol: '402.8万手', amt: '5.6亿', turn: '2.88%', src: '腾讯' }],
+    ['sh600584', '长电科技', '600584', 'SH', 'stock', 'cn', 41.86, -0.86, 2, 'CDKJ', { vol: '21.7万手', amt: '9.1亿', turn: '1.21%', src: '腾讯' }],
+    ['sz002396', '星网锐捷', '002396', 'SZ', 'stock', 'cn', 52.31, 0.77, 2, 'XWRJ', { vol: '9.8万手', amt: '5.1亿', turn: '1.66%', src: '腾讯' }],
+    ['sh516310', '银行ETF易方达', '516310', 'SH', 'etf', 'cn', 1.567, 0.32, 3, 'YHETFYFD', { vol: '58.2万手', amt: '0.9亿', turn: '2.11%', src: '腾讯' }],
+    ['sh515220', '煤炭ETF国泰', '515220', 'SH', 'etf', 'cn', 1.894, -0.42, 3, 'MTETFGT', { vol: '63.4万手', amt: '1.2亿', turn: '2.40%', src: '腾讯' }],
+    ['sz159949', '创业板50ETF华安', '159949', 'SZ', 'etf', 'cn', 1.352, -2.58, 3, 'CYB50ETFHA', { vol: '91.7万手', amt: '1.2亿', turn: '3.02%', src: '腾讯' }],
+    ['sz000823', '超声电子', '000823', 'SZ', 'stock', 'cn', 13.28, 3.05, 2, 'CSDZ', { vol: '24.9万手', amt: '3.3亿', turn: '5.84%', src: '腾讯' }],
     // 以下为"可搜索添加"的目录(默认不在自选里)
     ['sz300750', '宁德时代', '300750', 'SZ', 'stock', 'cn', 268.4, 1.2, 2, 'NDSD', { vol: '18.2万手', amt: '49.3亿', turn: '0.41%', src: '腾讯' }],
     ['sh600036', '招商银行', '600036', 'SH', 'stock', 'cn', 42.15, 0.34, 2, 'ZSYH', { vol: '42.6万手', amt: '18.0亿', turn: '0.17%', src: '腾讯' }],
@@ -100,10 +115,12 @@
   SYM_DEF.forEach((d) => { TD.symbols[d[0]] = { id: d[0], name: d[1], code: d[2], mkt: d[3], kind: d[4], axis: d[5], prev: d[6], pct0: d[7], dec: d[8], py: d[9], ...d[10] }; });
   TD.kindTag = (s) => ({ etf: 'ETF', cnindex: '指数', gindex: '指数', future: '期货' }[s.kind] || '');
   TD.defaultGroups = () => ([
-    { id: 'g1', name: '自选A', items: ['sh600519', 'sh000001', 'sz399001', 'sz399006', 'sh000300', 'sh588170'] },
+    { id: 'g1', name: '自选A', items: ['sh600519', 'sh000001', 'sz399001', 'sz399006', 'sh000300', 'sh588170', 'sz000001', 'sz300750'] },
     { id: 'g2', name: '贵金属', items: ['fuGC00Y', 'fuXAU', 'fuSI00Y', 'fuXAG', 'fuAU0', 'fuAG0', 'tvXAU'] },
     { id: 'g3', name: '全球指数', items: ['gDJIA', 'gIXIC', 'gSPX', 'gN225', 'gKS11', 'gKQ11'] },
-    { id: 'g4', name: '期货', items: ['fuCU0', 'fuLCPT', 'fuHG00Y', 'fuJM0', 'fuJ0'] },
+    { id: 'g4', name: '期货', items: ['fuCU0', 'fuLCPT', 'fuHG00Y', 'fuJM0', 'fuJ0', 'gN225'] },
+    { id: 'g5', name: '大盘', items: ['sh000001', 'sz399001', 'sz399006', 'sh000300'] },
+    { id: 'g6', name: 'ETF', items: ['sh510300', 'sz159915', 'sh518880', 'sh601168', 'sh588000', 'sh600584', 'sz002396', 'sh516310', 'sh588170', 'sh515220', 'sz159949', 'sz000823'] },
   ]);
 
   /* ---------- 全局状态(持久化到 localStorage,便于反复评审) ---------- */
@@ -117,10 +134,10 @@
     },
     groups: TD.defaultGroups(),
     sel: 'sh600519', settings: false, filter: '', chartMode: 'minute', viewState: 'normal', addOpen: false, modal: null, menuIdx: 0, popOpen: true,
-    pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false }, addGroupId: 'g1', addQuery: '',
+    pop: { query: '', expanded: null, groupId: 'g1' }, float: { cycle: 0, catOpen: false, open: null }, addGroupId: 'g1', addQuery: '',
     update: { s: 'idle', p: 0 }, backupMsg: null, sceneFloat: true,
   });
-  const KEY = 'td-proto-v3';
+  const KEY = 'td-proto-v4';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { /* 忽略 */ }
   TD.state = Object.assign(defaults(), saved.persist || {});
@@ -286,7 +303,7 @@
   /* ---------- K 线(日 / 周 / 月)模拟 ---------- */
   TD.kline = (id, period) => {
     const key = id + period; if (klCache[key]) return klCache[key];
-    const s = TD.symbols[id]; const r = rng(hash(key)); const N = 120; const vol0 = { day: 0.012, week: 0.028, month: 0.06 }[period];
+    const s = TD.symbols[id]; const r = rng(hash(key)); const N = 600; const vol0 = { day: 0.012, week: 0.028, month: 0.06 }[period];
     const bars = []; let p = s.prev * (1 - 0.1 + r() * 0.05); const end = new Date(2026, 11, 11);
     const dates = []; let d = new Date(end);
     for (let i = 0; i < N; i++) { dates.unshift(new Date(d)); if (period === 'day') { do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6); } else if (period === 'week') d.setDate(d.getDate() - 7); else d.setMonth(d.getMonth() - 1); }
@@ -366,6 +383,10 @@
     const el = e.target.closest('[data-act]');
     if (el && !el.closest('.it.off')) { const fn = TD.actions[el.dataset.act]; if (fn) fn(el, e); }
     if (inMenu || !e.target.closest('.sub')) { if (!e.target.closest('.it.sub')) TD.closeMenu(); }
+  });
+  // 双击:执行元素上的 data-dact(悬浮窗行双击 → 打开主窗口并定位到该标的)
+  document.addEventListener('dblclick', (e) => {
+    const el = e.target.closest('[data-dact]'); if (!el) return; const fn = TD.actions[el.dataset.dact]; if (fn) fn(el, e);
   });
   document.addEventListener('contextmenu', (e) => {
     const el = e.target.closest('[data-ctx]'); if (!el) return; e.preventDefault();

@@ -8,9 +8,11 @@ import (
 
 // 图标:与原型 core.js 的 IC 表一一对应(SF Symbols 风格的线性简化版,24x24 视窗)。
 var iconBodies = map[string]string{
+	"minus":      `<path d="M5 12h14"/>`,
 	"plus":       `<path d="M12 5v14M5 12h14"/>`,
 	"search":     `<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>`,
 	"x":          `<path d="M6 6l12 12M18 6 6 18"/>`,
+	"sliders":    `<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>`,
 	"gear":       `<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>`,
 	"sidebar":    `<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9.5 4.5v15"/>`,
 	"foldergear": `<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>`,

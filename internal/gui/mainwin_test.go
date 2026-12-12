@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +62,67 @@ func TestMainWindowKLine(t *testing.T) {
 		settle(tt)
 	}
 	saveShot(t, tt, "main-kline-month")
+}
+
+// K 线可以向前翻看、缩放、复位。
+func TestMainWindowKLineNavigate(t *testing.T) {
+	_, tt := newMainTester(t)
+	if err := tt.Click("日K"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("回到最新") {
+		t.Fatalf("K 线应显示「回到最新」按钮,实际: %q", tt.Texts())
+	}
+	hasBack := func() bool {
+		for _, x := range tt.Texts() {
+			if strings.Contains(x, "距最新") {
+				return true
+			}
+		}
+		return false
+	}
+	if hasBack() {
+		t.Fatal("初始应贴着最新,不应显示「距最新」")
+	}
+	// 在图表中部横向滚动:向前翻看更早的 K 线。
+	r, ok := tt.Find("回到最新")
+	if !ok {
+		t.Fatal("找不到「回到最新」按钮")
+	}
+	p := ui.Point{X: r.X, Y: r.Y + 150} // 按钮正下方就是图表区
+	tt.Wheel(p, -400, 0, true, 0)
+	settle(tt)
+	saveShot(t, tt, "main-kline-back")
+	if !hasBack() {
+		t.Fatalf("向左划(看更早的)后应显示「距最新 N 根」,实际: %q", tt.Texts())
+	}
+	// 点「回到最新」复位。
+	if err := tt.Click("回到最新"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if hasBack() {
+		t.Error("点「回到最新」后应贴着最新")
+	}
+	// 放大:一屏根数减少,范围文字里的根数随之变化。
+	rangeText := func() string {
+		for _, x := range tt.Texts() {
+			if strings.Contains(x, " ~ ") {
+				return x
+			}
+		}
+		return ""
+	}
+	before := rangeText()
+	if err := tt.Click("放大:一屏显示更少根"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if after := rangeText(); after == "" || after == before {
+		t.Errorf("放大后可见范围应变化,前 %q 后 %q", before, after)
+	}
+	saveShot(t, tt, "main-kline-zoom")
 }
 
 func TestMainWindowIndexAndFuture(t *testing.T) {

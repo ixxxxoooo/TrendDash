@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -68,6 +67,13 @@ func (m *Model) MainWindowView() func() {
 		ui.Watch(func() string { return m.firstSymbolIfInvalid() }, func(first, _ string) {
 			if first != "" {
 				m.Sel.Set(first)
+			}
+		})
+
+		// 记住选中的标的:下次启动 / 打开主窗口时回到同一只。
+		ui.Watch(m.Sel.Get, func(full, _ string) {
+			if full != "" && m.Prefs.Get().LastSymbol != full && m.firstSymbolIfInvalid() == "" {
+				m.UpdatePrefs(func(p *core.PrefsData) { p.LastSymbol = full })
 			}
 		})
 
@@ -153,41 +159,52 @@ func (m *Model) sidebar(c *ui.Context, st *mainState, vib ui.Reader[bool]) {
 				searchField(st.filter, "过滤:名称 / 代码 / 拼音").Style(s.Grow(1), s.MinWidth(0))
 			})
 			ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.PaddingX(8), s.PaddingBottom(46)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.PaddingX(8), s.PaddingBottom(8)).Children(func() {
 					m.sideList(c, st, active)
 				})
 			})
-			// 左下角悬浮齿轮:打开 / 关闭设置,有新版本时带红点。
-			m.gearButton(st)
+			// 底部栏:设置按钮 + 标的计数。固定在列表下方、不与列表重叠。
+			m.sideFooter()
 		})
 		ui.Box().Style(s.Width(.5), s.Height(s.Fill), s.Background(colSep), s.NoShrink(true))
 	})
 }
 
-// gearButton 侧栏左下角的玻璃圆形设置按钮。
-func (m *Model) gearButton(st *mainState) {
+// sideFooter 侧栏底部栏(40pt):左侧「调节」图标的设置按钮,右侧「N 个标的 · M 个分组」。
+// 旧版是悬浮在列表上的 Liquid Glass 圆钮:磨砂后发灰、盖住最后一行,图标也像太阳,所以改成固定栏。
+func (m *Model) sideFooter() {
 	hasUpdate := func() bool { return m.Update.Get().Phase == UpdateAvailable }
-	ui.ButtonBase().Label("偏好设置").Tooltip(func() string {
-		if hasUpdate() {
-			return "偏好设置 (⌘,) · 有新版本可更新"
+	total := ui.NewMemo(func() int {
+		n := 0
+		for _, g := range m.GroupsSig.Get() {
+			n += len(g.Items)
 		}
-		return "偏好设置 (⌘,)"
-	}).OnClick(func() { m.Settings.Update(func(b bool) bool { return !b }) }).Style(
-		s.Position(s.Absolute), s.Left(10), s.Bottom(8), s.Width(30), s.Height(30), s.Radius(15),
-		s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(func() s.Color {
-			if m.Settings.Get() {
-				return colAccent
+		return n
+	})
+	ui.Row().Style(
+		s.Width(s.Fill), s.Height(40), s.NoShrink(true), s.PaddingX(10), s.Gap(8), s.Align(s.Center),
+		s.BorderWidth(.5, 0, 0, 0), s.BorderColor(colSep),
+	).Children(func() {
+		tip := func() string {
+			if hasUpdate() {
+				return "偏好设置 (⌘,) · 有新版本可更新"
 			}
-			return colT1
-		}),
-		fadeColors, s.Cursor(s.CursorPointer),
-		// Liquid Glass:透出下面滚动的列表,边缘折射,按下时微微胀大、悬停时点亮边缘(原型 .ibtn.glass)。
-	).Material(glass.Glass{Interactive: true}).Children(func() {
-		ui.Icon(icon("gear")).Style(s.Width(14), s.Height(14))
-		ui.Show(hasUpdate, func() {
-			ui.Box().Style(s.Position(s.Absolute), s.Top(2), s.Right(2), s.Width(8), s.Height(8), s.Radius(4), s.Background(colDanger))
+			return "偏好设置 (⌘,)"
+		}
+		ui.ButtonBase().Label("偏好设置").Tooltip(tip).OnClick(func() { m.Settings.Update(func(b bool) bool { return !b }) }).Style(
+			s.Position(s.Relative), s.Width(28), s.Height(28), s.Radius(7), s.NoShrink(true),
+			s.Align(s.Center), s.Justify(s.Center), s.TextColor(colT1),
+			fadeColors, s.Hover(s.Background(colHover)), s.Cursor(s.CursorPointer),
+			s.When(m.Settings.Get, s.Background(colAccentSoft), s.TextColor(colAccent)),
+		).Children(func() {
+			ui.Icon(icon("sliders")).Style(s.Width(14), s.Height(14))
+			ui.Show(hasUpdate, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(7), s.Height(7), s.Radius(3.5), s.Background(colDanger))
+			})
 		})
+		ui.Text(func() string {
+			return fmt.Sprintf("%d 个标的 · %d 个分组", total.Get(), len(m.GroupsSig.Get()))
+		}).Style(s.FontSize(11), s.TextColor(colT2), tnum, s.SingleLine(true))
 	})
 }
 

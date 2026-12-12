@@ -75,7 +75,7 @@
     return `<div class="popover" style="width:344px"><div class="pop-tool"><label class="field">${I('search')}<input data-bind="pop.query" value="${TD.esc(query)}" placeholder="搜索 代码 / 名称 / 拼音">${query ? `<span class="clr" data-act="set" data-k="pop.query" data-v="">${I('x')}</span>` : ''}</label>
       <button class="ibtn tip" data-tip="打开主面板" data-act="gotoPage" data-arg="main">${I('window')}</button><button class="ibtn tip ${st.prefs.floatingVisible ? 'on' : ''}" data-tip="悬浮迷你窗 ⌥⌘F" data-act="toggle" data-k="prefs.floatingVisible">${I('windows')}</button></div>
       ${body}<div class="pop-foot"><span class="dot ${TD.prov.every((p) => p.br === 'open') ? 'bad' : 'ok'}"></span><span class="num" data-clock>${tradeClock()}</span><span>· 每 ${st.prefs.refresh} 秒</span><span>· ${TD.activeSrc()}</span><span class="spacer"></span>
-      <button class="ibtn tip" data-tip="偏好设置" style="width:22px;height:22px;background:none" data-act="gotoSettings">${I('gear')}</button><button class="btn plain sm" data-act="toast" data-arg="退出程序(原型演示)">退出程序</button></div></div>`;
+      <button class="ibtn tip" data-tip="偏好设置" style="width:22px;height:22px;background:none" data-act="gotoSettings">${I('sliders')}</button><button class="btn plain sm" data-act="toast" data-arg="退出程序(原型演示)">退出程序</button></div></div>`;
   };
 
   /* ---------- 悬浮迷你窗 ---------- */
@@ -86,7 +86,7 @@
     if (!ids.length) inner = `<div style="padding:18px;font-size:11px;color:var(--t2);text-align:center">${p.floatingGroup == null ? '暂无标的,请先添加自选' : '该分类暂无标的'}</div>`;
     else if (style === 'capsule') inner = `<div class="sum" style="display:contents" data-act="floatCycle"><span class="nm">${SY(cyc).name}</span><span class="px">${TD.qtext(cyc, 'price')}</span><span class="pc">${TD.qtext(cyc, 'pct')}</span></div>`;
     else if (style === 'card') { const s = SY(cyc); inner = `<div data-act="floatCycle" style="height:100%"><div class="t"><b>${s.name}</b><span class="num">${s.code}</span></div><div class="p"><span class="px">${TD.qtext(cyc, 'price')}</span><span class="c">${TD.qtext(cyc, 'pct')}<br>${TD.qtext(cyc, 'chg')}</span></div>${TD.spark(cyc, { w: '100%', h: 40, fill: true, lw: 1.2 })}<div class="hl num"><span>高 ${TD.val(cyc, 'high')}</span><span>低 ${TD.val(cyc, 'low')}</span></div></div>`; }
-    else inner = ids.map((id) => { const s = SY(id); return `<div class="frow" data-ctx="item:${id}" data-act="openDetail" data-arg="${id}"><div class="sum"><span class="nm">${s.name}</span>${TD.spark(id, { w: 38, h: 16 })}<span class="px">${TD.qtext(id, 'price')}</span><span class="pc">${TD.qtext(id, 'pct')}</span></div>
+    else inner = ids.map((id) => { const s = SY(id); const open = F.open === id; return `<div class="frow ${open ? 'open' : ''}" data-ctx="item:${id}" data-act="floatExpand" data-dact="openDetail" data-arg="${id}"><div class="sum"><span class="nm">${s.name}</span>${TD.spark(id, { w: 38, h: 16 })}<span class="px">${TD.qtext(id, 'price')}</span><span class="pc">${TD.qtext(id, 'pct')}</span></div>
       <div class="exp"><div class="exp-in"><div class="exp-body">${TD.spark(id, { w: '100%', h: 58, fill: true, base: true, lw: 1.2 })}<div class="stats num"><div><span>今开</span>${TD.val(id, 'open')}</div><div><span>最高</span>${TD.val(id, 'high')}</div><div><span>最低</span>${TD.val(id, 'low')}</div><div><span>成交额</span>${s.amt || '--'}</div></div></div></div></div></div>`; }).join('');
     const cat = F.catOpen && !o.static ? `<div class="catpanel">${[[null, '默认', TD.floatSymbols.length], ['all', '全部', TD.allItems().length], ...ST().groups.map((g) => [g.id, g.name, g.items.length])].map(([v, t, n]) => `<div class="ci" data-act="floatGroup" data-arg="${v}"><span class="ck">${p.floatingGroup === v ? '✓' : ''}</span>${t}<span class="n">${v === null ? '' : n}</span></div>`).join('')}</div>` : '';
     return `<div class="fwrap" data-floating data-ctx="float:x">${cat}<div class="${cls}">${inner}${o.static ? '' : `<div class="fbtns"><button class="fbtn tip" data-tip="分类" data-act="floatCat">${I('grid', 9)}</button>${style !== 'capsule' ? `<button class="fbtn" data-act="floatClose" title="关闭">✕</button>` : ''}</div>`}</div></div>`;
@@ -132,7 +132,7 @@
         <div class="meta"><span class="num">${closed ? '已收盘 15:00:00 · 休市' : '行情时间 <span data-clock>' + tradeClock() + '</span>'}</span><small>${I('antenna', 11)} ${s.src || TD.activeSrc()}</small></div></div>
       <div class="stats">${cells.join('')}</div>
       <div class="dcols"><div class="chartcol"><div class="chart-head">${seg('chartMode', [['minute', '分时'], ['kline_day', '日K'], ['kline_week', '周K'], ['kline_month', '月K']])}
-        ${period ? `<span class="hint" style="margin-left:6px">悬停查看开高低收与均线</span>` : ''}<div class="legend">${period ? `<span><i style="background:var(--warn)"></i>MA5</span><span><i style="background:var(--accent)"></i>MA10</span><span><i style="background:#af52de"></i>MA20</span>` : `<span><i style="background:${TD.cls(id, 'price') === 'down' ? 'var(--down)' : 'var(--up)'}"></i>分时</span><span><i style="background:var(--warn)"></i>均价</span><span><i style="background:var(--t2)"></i>${prevT}</span>`}</div></div>
+        ${period ? TD.klCtlHtml(id, period) : ''}<div class="legend">${period ? `<span><i style="background:var(--warn)"></i>MA5</span><span><i style="background:var(--accent)"></i>MA10</span><span><i style="background:#af52de"></i>MA20</span>` : `<span><i style="background:${TD.cls(id, 'price') === 'down' ? 'var(--down)' : 'var(--up)'}"></i>分时</span><span><i style="background:var(--warn)"></i>均价</span><span><i style="background:var(--t2)"></i>${prevT}</span>`}</div></div>
         <div class="chart" data-chart="${period ? 'kline' : 'minute'}" data-sym="${id}" ${period ? `data-period="${period}"` : ''}>${overlay}</div></div><div class="side">${side}</div></div>`;
   };
 
@@ -224,7 +224,7 @@
       <div class="tlbar"><div class="tl"><i></i><i></i><i></i></div><div class="tools"><button class="ibtn tip ${st.addOpen ? 'on' : ''}" data-tip="搜索并添加自选" data-act="toggleAdd">${I('plus')}</button><button class="ibtn tip" data-tip="管理分组" data-act="openGroups">${I('foldergear')}</button></div></div>
       <div class="search"><label class="field">${I('search')}<input data-bind="filter" placeholder="过滤:名称 / 代码 / 拼音" value="${TD.esc(st.filter)}">${key ? `<span class="clr" data-act="set" data-k="filter" data-v="">${I('x')}</span>` : ''}</label></div>
       <div class="mw-list">${list}</div>
-      <button class="ibtn glass gear tip ${st.settings ? 'on' : ''}" data-tip="${upd ? '偏好设置 (⌘,) · 有新版本可更新' : '偏好设置 (⌘,)'}" data-act="toggleSettings" style="${st.settings ? 'color:var(--accent)' : ''}">${I('gear')}${upd ? '<i class="reddot"></i>' : ''}</button>${add}</aside>`}
+      <div class="sidefoot"><button class="ibtn tip ${st.settings ? 'on' : ''}" data-tip="${upd ? '偏好设置 (⌘,) · 有新版本可更新' : '偏好设置 (⌘,)'}" data-act="toggleSettings" style="${st.settings ? 'color:var(--accent)' : ''}">${I('sliders')}${upd ? '<i class="reddot"></i>' : ''}</button><span>${TD.allItems().length} 个标的 · ${st.groups.length} 个分组</span></div>${add}</aside>`}
       <section class="mw-main"><div class="mw-top">${hidden ? '<div class="tl" style="margin-right:6px"><i></i><i></i><i></i></div>' : ''}<button class="ibtn tip" data-tip="显示 / 隐藏侧栏" data-act="toggle" data-k="sideHidden">${I('sidebar')}</button><span>${st.settings ? '偏好设置' : 'TrendDash'}</span></div>
       <div class="mw-scroll" id="mwScroll">${st.settings ? TD.settingsHtml() : TD.detailHtml()}</div></section>${TD.modalHtml('main')}</div>`;
   };
@@ -247,7 +247,7 @@
   A.gotoSettings = () => { ST().settings = true; TD.go(['main', 'scene', 'settings'].includes(ST().page) ? ST().page : 'main'); };
   A.gotoPage = (el) => { ST().settings = false; TD.go(el.dataset.arg); };
   A.viewInMain = (el) => { ST().sel = el.dataset.arg; ST().settings = false; TD.go(ST().page === 'scene' ? 'scene' : 'main'); };
-  A.openDetail = (el) => { ST().sel = el.dataset.arg; ST().settings = false; if (ST().page !== 'scene') TD.go('main'); else { TD.toast('双击悬浮窗行 → 打开主面板并定位到该品种'); R(); } };
+  A.openDetail = (el) => { ST().sel = el.dataset.arg; ST().settings = false; if (ST().page !== 'scene') TD.go('main'); else { TD.toast('双击悬浮窗行 → 打开主面板并定位到该品种(原型里请到「主窗口」页查看)'); R(); } };
   A.pickTray = (el) => { const p = ST().prefs; p.trayContent = 'symbol'; p.traySymbol = el.dataset.arg; TD.save(); TD.toast(`菜单栏显示「${SY(el.dataset.arg).name}」`); R(); };
   A.togglePin = (el) => { const id = el.dataset.arg; TD.togglePin(id); TD.toast(ST().prefs.pinned.includes(id) ? `已固定「${SY(id).name}」到菜单栏(最多 5 只)` : `已取消固定「${SY(id).name}」`); R(); };
   A.toggleFloat = (el) => { const id = el.dataset.arg; TD.toggleFloat(id); TD.toast(ST().prefs.floatingSymbols.includes(id) ? `已加入悬浮窗` : `已移出悬浮窗`); R(); };
@@ -273,6 +273,7 @@
   A.retryChart = () => { ST().viewState = 'loading'; R(); setTimeout(() => { ST().viewState = 'normal'; R(); }, 900); };
   A.jump = (el) => { const t = document.getElementById(el.dataset.arg); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   // 悬浮窗
+  A.floatExpand = (el) => { const F = ST().float; F.open = F.open === el.dataset.arg ? null : el.dataset.arg; R(); };
   A.floatCycle = () => { ST().float.cycle++; R(); };
   A.floatCat = () => { ST().float.catOpen = !ST().float.catOpen; R(); };
   A.floatGroup = (el) => { TD.set('prefs.floatingGroup', TD.parse(el.dataset.arg), true); ST().float.cycle = 0; R(); };

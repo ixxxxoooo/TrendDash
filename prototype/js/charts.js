@@ -74,37 +74,66 @@
     } else ctx.tip.style.display = 'none';
   }
 
-  /* ---------- K 线图 ---------- */
+  /* ---------- K 线图 ----------
+     视图状态 = { off: 右侧被隐藏的根数(0 = 贴着最新), count: 一屏显示几根 };
+     历史共 600 根:拖动 / 横向滚动向前翻看,⌘+滚轮 / 双指捏合 / ± 按钮缩放,双击或「回到最新」复位。
+     均线用完整历史计算,翻到哪里都连续;纵轴只按当前可见的根数自适应。 */
+  const KV = (TD.klView = TD.klView || {});
+  const kvOf = (id, period) => KV[id + period] || (KV[id + period] = { off: 0, count: 90 });
+  const KMIN = 20, KMAX = 300;
+  const kclamp = (v, n) => { v.count = Math.max(KMIN, Math.min(Math.min(KMAX, n), Math.round(v.count))); v.off = Math.max(0, Math.min(n - v.count, Math.round(v.off))); };
+  TD.klCtlHtml = (id, period) => {
+    const v = kvOf(id, period); const n = TD.kline(id, period).bars.length; kclamp(v, n);
+    return `<span class="kctl"><button class="ibtn tip" data-tip="缩小(显示更多根)" data-act="klZoom" data-arg="${id}|${period}|1.4" ${v.count >= Math.min(KMAX, n) ? 'disabled' : ''}>${TD.icon('minus')}</button><button class="ibtn tip" data-tip="放大(显示更少根)" data-act="klZoom" data-arg="${id}|${period}|0.7" ${v.count <= KMIN ? 'disabled' : ''}>${TD.icon('plus')}</button>
+      <button class="chip" data-act="klLatest" data-arg="${id}|${period}" ${v.off === 0 && v.count === 90 ? 'disabled style="opacity:.4;cursor:default"' : ''}>回到最新</button></span><span class="kinfo" data-kinfo></span>`;
+  };
+  TD.actions.klZoom = (el) => { const [id, period, f] = el.dataset.arg.split('|'); const v = kvOf(id, period); const n = TD.kline(id, period).bars.length; v.count *= Number(f); kclamp(v, n); TD.render(); };
+  TD.actions.klLatest = (el) => { const [id, period] = el.dataset.arg.split('|'); const v = kvOf(id, period); v.off = 0; v.count = 90; TD.render(); };
+
   function drawKline(host, ctx, hover) {
     const { g, w, h } = fit(ctx.cv, host); const P = palette(); const id = host.dataset.sym; const period = host.dataset.period;
-    const sym = TD.symbols[id], dec = sym.dec; const K = TD.kline(id, period); const bars = K.bars; const n = bars.length;
-    const L = 8, R = 58, T = 26, priceBot = Math.round(h * 0.72), volTop = priceBot + 22, volBot = h - 4; const pw = w - L - R; g.clearRect(0, 0, w, h); g.font = FONT;
-    const hi0 = Math.max(...bars.map((b) => b.h)), lo0 = Math.min(...bars.map((b) => b.l)); const pad = (hi0 - lo0) * 0.06; const hi = hi0 + pad, lo = lo0 - pad;
+    const sym = TD.symbols[id], dec = sym.dec; const K = TD.kline(id, period); const all = K.bars; const N = all.length;
+    const V = kvOf(id, period); kclamp(V, N); const end = N - V.off, start = end - V.count; const bars = all.slice(start, end); const n = bars.length;
+    const L = 8, R = 58, T = 26, MAPH = 10, priceBot = Math.round((h - MAPH) * 0.72), volTop = priceBot + 22, volBot = h - MAPH - 6; const pw = w - L - R; g.clearRect(0, 0, w, h); g.font = FONT;
+    const mas = [K.ma5, K.ma10, K.ma20].map((a) => a.slice(start, end));
+    const vals = [...bars.map((b) => b.h), ...bars.map((b) => b.l), ...mas.flat().filter((v) => v != null)];
+    const hi0 = Math.max(...vals), lo0 = Math.min(...vals); const pad = (hi0 - lo0) * 0.06; const hi = hi0 + pad, lo = lo0 - pad;
     const step = pw / n; const X = (i) => L + step * (i + 0.5); const Y = (p) => T + (1 - (p - lo) / (hi - lo)) * (priceBot - T);
     g.strokeStyle = P.sep; g.lineWidth = 0.5; g.setLineDash([3, 3]); g.textBaseline = 'middle';
     for (let k = 0; k <= 4; k++) { const y = T + ((priceBot - T) * k) / 4; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.fillStyle = P.t2; g.textAlign = 'left'; g.fillText((hi - ((hi - lo) * k) / 4).toFixed(dec), L + pw + 6, y); }
     g.setLineDash([]);
-    // 月份分隔标签
-    g.fillStyle = P.t3; g.textBaseline = 'top'; g.textAlign = 'center'; let lastM = -1;
-    bars.forEach((b, i) => { const m = b.t.getMonth(); if (m !== lastM && i % 1 === 0) { if (lastM !== -1 && i > 4 && i < n - 4) { g.fillText(period === 'month' ? b.t.getFullYear() + '' : (m + 1) + '月', X(i), priceBot + 4); } lastM = m; } });
-    // 蜡烛
+    // 横轴:日 K 标月份、周 K 标月份、月 K 标年份;只在换月 / 换年处画一次,过密时自动稀疏
+    g.fillStyle = P.t3; g.textBaseline = 'top'; g.textAlign = 'center'; let last = -1, lastX = -99;
+    bars.forEach((b, i) => {
+      const key = period === 'month' ? b.t.getFullYear() : b.t.getFullYear() * 12 + b.t.getMonth();
+      if (key !== last) {
+        if (last !== -1 && X(i) - lastX > 34 && i > 1 && i < n - 1) { g.fillText(period === 'month' ? b.t.getFullYear() + '' : (b.t.getMonth() === 0 ? b.t.getFullYear() + '' : b.t.getMonth() + 1 + '月'), X(i), priceBot + 4); lastX = X(i); }
+        last = key;
+      }
+    });
+    const bw = Math.max(1.5, Math.min(14, step * 0.68));
     bars.forEach((b, i) => {
       const up = b.c >= b.o; const c = up ? P.up : P.down; g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
-      g.beginPath(); g.moveTo(X(i), Y(b.h)); g.lineTo(X(i), Y(b.l)); g.stroke(); const bw = Math.max(1.5, step * 0.68); const y1 = Y(Math.max(b.o, b.c)), y2 = Y(Math.min(b.o, b.c)); g.fillRect(X(i) - bw / 2, y1, bw, Math.max(1, y2 - y1));
+      g.beginPath(); g.moveTo(X(i), Y(b.h)); g.lineTo(X(i), Y(b.l)); g.stroke(); const y1 = Y(Math.max(b.o, b.c)), y2 = Y(Math.min(b.o, b.c)); g.fillRect(X(i) - bw / 2, y1, bw, Math.max(1, y2 - y1));
     });
-    // 均线 MA5/10/20
     const maCols = [P.warn, P.accent, '#af52de'];
-    [K.ma5, K.ma10, K.ma20].forEach((arr, k) => { g.beginPath(); let s = false; arr.forEach((v, i) => { if (v == null) return; if (!s) { g.moveTo(X(i), Y(v)); s = true; } else g.lineTo(X(i), Y(v)); }); g.strokeStyle = maCols[k]; g.lineWidth = 1; g.stroke(); });
-    // 成交量
-    const vmax = Math.max(...bars.map((b) => b.v)); bars.forEach((b, i) => { g.fillStyle = b.c >= b.o ? P.up : P.down; const bh = (b.v / vmax) * (volBot - volTop); const bw = Math.max(1.5, step * 0.68); g.fillRect(X(i) - bw / 2, volBot - bh, bw, bh); });
-    // 顶部信息条:悬停时显示该根 K 线开高低收、涨跌幅与均线值(默认末根)
-    const idx = hover != null ? hover : n - 1; const b = bars[idx]; const prevC = idx > 0 ? bars[idx - 1].c : b.o; const pc = (b.c / prevC - 1) * 100;
+    mas.forEach((arr, k) => { g.beginPath(); let s = false; arr.forEach((v, i) => { if (v == null) return; if (!s) { g.moveTo(X(i), Y(v)); s = true; } else g.lineTo(X(i), Y(v)); }); g.strokeStyle = maCols[k]; g.lineWidth = 1; g.stroke(); });
+    const vmax = Math.max(...bars.map((b) => b.v)); bars.forEach((b, i) => { g.fillStyle = b.c >= b.o ? P.up : P.down; const bh = (b.v / vmax) * (volBot - volTop); g.fillRect(X(i) - bw / 2, volBot - bh, bw, bh); });
+    // 总览条:整段历史里当前窗口的位置(像滚动条,可直接拖动)
+    const my = h - MAPH + 2, mh = 5; g.fillStyle = P.sep; g.beginPath(); g.roundRect(L, my, pw, mh, 2.5); g.fill();
+    const tx = L + (start / N) * pw, tw = Math.max(12, (V.count / N) * pw); g.fillStyle = V.off === 0 ? P.t3 : P.accent; g.beginPath(); g.roundRect(tx, my, tw, mh, 2.5); g.fill();
+    ctx.mapRect = { x: L, w: pw, y: my - 4, h: mh + 8 };
+    // 顶部信息条:悬停时显示该根 K 线开高低收、涨跌幅与均线值(默认可见区最后一根)
+    const idx = hover != null ? Math.min(hover, n - 1) : n - 1; const b = bars[idx]; const gi = start + idx; const prevC = gi > 0 ? all[gi - 1].c : b.o; const pc = (b.c / prevC - 1) * 100;
     const ds = b.t.getFullYear() + '-' + String(b.t.getMonth() + 1).padStart(2, '0') + '-' + String(b.t.getDate()).padStart(2, '0'); g.textBaseline = 'middle'; g.textAlign = 'left'; let x = L;
     const seg = (txt, c) => { g.fillStyle = c; g.fillText(txt, x, 10); x += g.measureText(txt).width + 10; };
     seg(ds, P.t1); seg('开 ' + b.o.toFixed(dec), P.t2); seg('高 ' + b.h.toFixed(dec), P.t2); seg('低 ' + b.l.toFixed(dec), P.t2); seg('收 ' + b.c.toFixed(dec), trendColor(P, pc)); seg(TD.fmt.pct(pc), trendColor(P, pc));
-    [[K.ma5, 'MA5', maCols[0]], [K.ma10, 'MA10', maCols[1]], [K.ma20, 'MA20', maCols[2]]].forEach(([a, nm, c]) => { if (a[idx] != null) seg(nm + ' ' + a[idx].toFixed(dec), c); });
+    [[K.ma5, 'MA5', maCols[0]], [K.ma10, 'MA10', maCols[1]], [K.ma20, 'MA20', maCols[2]]].forEach(([a, nm, c]) => { if (a[gi] != null) seg(nm + ' ' + a[gi].toFixed(dec), c); });
     if (hover != null) { g.strokeStyle = P.t2; g.lineWidth = 0.6; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(idx), T); g.lineTo(X(idx), volBot); const y = Y(b.c); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.setLineDash([]); g.fillStyle = P.accent; g.fillRect(L + pw + 2, y - 8, R - 4, 16); g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(b.c.toFixed(dec), L + pw + 6, y); }
     ctx.tip.style.display = 'none';
+    const f2 = (d) => String(d.getFullYear()).slice(2) + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const info = host.parentElement.querySelector('[data-kinfo]'); if (info) info.textContent = `${f2(bars[0].t)} ~ ${f2(bars[n - 1].t)} · ${n}/${N}${V.off ? ` · 距最新 ${V.off}` : ''}`;
+    host.classList.toggle('pannable', true);
   }
 
   /* ---------- 挂载:扫描 [data-chart] ---------- */
@@ -113,13 +142,36 @@
       if (host._mounted) return; host._mounted = true; const kind = host.dataset.chart; const ctx = setupCanvas(host); let hover = null;
       const draw = () => (kind === 'kline' ? drawKline : drawMinute)(host, ctx, hover);
       new ResizeObserver(draw).observe(host); draw();
-      ctx.cv.addEventListener('mousemove', (e) => {
+      const kv = () => kvOf(host.dataset.sym, host.dataset.period); const kn = () => TD.kline(host.dataset.sym, host.dataset.period).bars.length;
+      // 把 K 线交互后的状态同步回头部按钮(可用 / 禁用),不整页重绘,避免拖动中打断
+      const syncCtl = () => { const el = host.parentElement.querySelector('.kctl'); if (el) { const t = document.createElement('div'); t.innerHTML = TD.klCtlHtml(host.dataset.sym, host.dataset.period); el.replaceWith(t.firstElementChild); } };
+      let drag = null;
+      ctx.cv.addEventListener('pointerdown', (e) => {
+        if (kind !== 'kline') return; const r = ctx.cv.getBoundingClientRect(); const v = kv(); const m = ctx.mapRect; const inMap = m && e.clientY - r.top >= m.y;
+        drag = { x: e.clientX, off: v.off, map: inMap }; host.classList.add('panning'); ctx.cv.setPointerCapture(e.pointerId);
+      });
+      ctx.cv.addEventListener('pointermove', (e) => {
         const r = ctx.cv.getBoundingClientRect(); const x = e.clientX - r.left;
-        if (kind === 'kline') { const n = TD.kline(host.dataset.sym, host.dataset.period).bars.length; const L = 8, R = 58; const idx = Math.floor(((x - L) / (r.width - L - R)) * n); hover = Math.max(0, Math.min(n - 1, idx)); }
-        else { const se = TD.series(host.dataset.sym); const L = 54, R = 54; const idx = Math.round(((x - L) / (r.width - L - R)) * (se.n - 1)); hover = idx < 0 || idx >= se.filled ? null : idx; }
+        if (kind === 'kline') {
+          const v = kv(); const N = kn(); const L = 8, R = 58; const pw = r.width - L - R;
+          if (drag) { const dx = e.clientX - drag.x; v.off = drag.map ? drag.off - (dx / pw) * N : drag.off + (dx / pw) * v.count; kclamp(v, N); hover = null; draw(); return; }
+          const idx = Math.floor(((x - L) / pw) * v.count); hover = Math.max(0, Math.min(v.count - 1, idx));
+        } else { const se = TD.series(host.dataset.sym); const L = 54, R = 54; const idx = Math.round(((x - L) / (r.width - L - R)) * (se.n - 1)); hover = idx < 0 || idx >= se.filled ? null : idx; }
         draw();
       });
+      const endDrag = () => { if (!drag) return; drag = null; host.classList.remove('panning'); syncCtl(); };
+      ctx.cv.addEventListener('pointerup', endDrag); ctx.cv.addEventListener('pointercancel', endDrag);
       ctx.cv.addEventListener('mouseleave', () => { hover = null; draw(); });
+      if (kind === 'kline') {
+        ctx.cv.addEventListener('wheel', (e) => {
+          const v = kv(); const N = kn(); const zoom = e.metaKey || e.ctrlKey;
+          if (!zoom && Math.abs(e.deltaX) <= Math.abs(e.deltaY) && !e.shiftKey) return; // 纵向滚动照常滚动页面
+          e.preventDefault();
+          if (zoom) { const f = Math.exp(e.deltaY * 0.0025); v.count *= f; } else { const d = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX; v.off -= (d / (ctx.cv.clientWidth - 66)) * v.count; }
+          kclamp(v, N); draw(); syncCtl();
+        }, { passive: false });
+        ctx.cv.addEventListener('dblclick', () => { const v = kv(); v.off = 0; v.count = 90; draw(); syncCtl(); });
+      }
     });
   };
 })();

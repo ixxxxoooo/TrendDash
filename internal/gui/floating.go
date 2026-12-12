@@ -25,7 +25,6 @@ const (
 	floatCatWidth          = 124
 	floatCatGap            = 8
 	floatCatRowH           = 26
-	floatCatMaxRows        = 8
 	// FloatingCategoryAll 「全部自选」分类的特殊标识。
 	FloatingCategoryAll = "all"
 )
@@ -54,7 +53,8 @@ func FloatWindowSize(cardW, cardH float32, catRows int) (w, h float32) {
 	if catRows <= 0 {
 		return cardW, cardH
 	}
-	catH := float32(min(catRows, floatCatMaxRows))*floatCatRowH + 12
+	// 分类面板直接列出全部分类(有多少列多少,不出现滚动条),所以高度随分类数线性增长。
+	catH := float32(catRows)*floatCatRowH + 12
 	return cardW + floatCatWidth + floatCatGap, max(cardH, catH)
 }
 
@@ -114,7 +114,7 @@ type floatState struct {
 	hovered  *ui.Signal[bool]   // 鼠标是否在主体上
 	catOpen  *ui.Signal[bool]   // 分类面板是否展开
 	catHover *ui.Signal[bool]   // 鼠标是否在分类面板上
-	hoverSym *ui.Signal[string] // 迷你列表里悬停展开的标的
+	hoverSym *ui.Signal[string] // 迷你列表里点击展开的标的(名字沿用旧版,现在只由点击决定)
 }
 
 // FloatingView 返回悬浮窗的视图构造函数。
@@ -204,18 +204,12 @@ func (m *Model) FloatingView() func() {
 			ui.Show(st.catOpen.Get, func() {
 				m.floatCategory(st, catRows, func(in bool) {
 					st.catHover.Set(in)
-					if in {
-						st.hoverSym.Set("")
-					}
 					scheduleCollapse()
 				})
 			})
 			m.floatCard(c, st, syms, style, cardSize, func(in bool) {
 				st.hovered.Set(in)
 				scheduleCollapse()
-				if !in && !st.catOpen.Peek() {
-					st.hoverSym.Set("")
-				}
 			})
 		})
 	}
@@ -298,7 +292,7 @@ func (m *Model) floatCard(c *ui.Context, st *floatState, syms *ui.Memo[[]string]
 				case core.StyleCard:
 					m.floatCardBody(st, syms, cur, cycleOnPointer)
 				default:
-					m.floatList(c, st, syms)
+					m.floatList(st, syms)
 				}
 			})
 		})
@@ -442,24 +436,9 @@ func (m *Model) floatCardBody(st *floatState, syms *ui.Memo[[]string], cur func(
 	})
 }
 
-// floatList 迷你列表:每行名称、迷你走势、现价、涨跌幅;悬停到某行展开分时与开高低额。
-func (m *Model) floatList(c *ui.Context, st *floatState, syms *ui.Memo[[]string]) {
-	var cancel func()
-	target := func(full string) {
-		if cancel != nil {
-			cancel()
-			cancel = nil
-		}
-		if st.hoverSym.Peek() == full {
-			return
-		}
-		// 已有行展开时切换到另一行等得短一点;全部收起时再悬停要先停留一下。
-		delay := dwellSwitch
-		if st.hoverSym.Peek() == "" {
-			delay = dwellFloat
-		}
-		cancel = c.After(delay, func() { st.hoverSym.Set(full); m.LoadSpark(full) })
-	}
+// floatList 迷你列表:每行名称、迷你走势、现价、涨跌幅。
+// 单击展开 / 收起分时与开高低额(悬停不再自动展开);双击打开主窗口并定位到该标的,双击不改变展开状态。
+func (m *Model) floatList(st *floatState, syms *ui.Memo[[]string]) {
 	ui.Column().Style(s.Width(s.Fill), s.PaddingY(6)).Children(func() {
 		ui.For(func() []string {
 			l := syms.Get()
@@ -471,20 +450,28 @@ func (m *Model) floatList(c *ui.Context, st *floatState, syms *ui.Memo[[]string]
 			q := m.Quote(full)
 			m.LoadSpark(full)
 			expanded := func() bool { return st.hoverSym.Get() == full }
-			ui.Column().Style(s.Width(s.Fill), s.PaddingX(2)).OnHover(func(in bool) {
-				if in {
-					target(full)
-				} else if cancel != nil {
-					cancel()
-					cancel = nil
+			// before 记录第一下点击之前的展开状态,双击的第二下据此还原,避免「展开又收起」闪一下。
+			before := ""
+			ui.Column().Style(s.Width(s.Fill), s.PaddingX(2), s.Cursor(s.CursorPointer)).OnPointer(func(e ui.PointerEvent) {
+				if e.Kind != ui.PointerPress || e.Button != 0 {
+					return
 				}
-			}).OnClick(func() {
-				if m.Hooks.OpenMain != nil {
-					m.Hooks.OpenMain(full)
+				if e.Clicks >= 2 {
+					st.hoverSym.Set(before)
+					if m.Hooks.OpenMain != nil {
+						m.Hooks.OpenMain(full)
+					}
+					return
+				}
+				before = st.hoverSym.Peek()
+				if before == full {
+					st.hoverSym.Set("")
+				} else {
+					st.hoverSym.Set(full)
 				}
 			}).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(floatListRowH), s.PaddingX(10), s.Gap(6), s.Align(s.Center), s.Radius(6),
-					s.When(expanded, s.Background(colCard))).Children(func() {
+					fadeColors, s.Hover(s.Background(colHover)), s.When(expanded, s.Background(colCard))).Children(func() {
 					ui.Text(func() string { return m.nameOf(full, q.Get()) }).Style(s.Width(70), s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
 					m.sparkline(full, 16, 1, false, false, s.Width(38))
 					ui.Spacer()
@@ -503,46 +490,44 @@ func (m *Model) floatList(c *ui.Context, st *floatState, syms *ui.Memo[[]string]
 func (m *Model) floatCategory(st *floatState, rows func() int, onHover func(bool)) {
 	ui.Box().Style(
 		s.Width(floatCatWidth), s.NoShrink(true), s.Radius(floatRadius), s.Overflow(s.Clip),
-		s.Height(func() s.Length { return s.Px(float32(min(rows(), floatCatMaxRows))*floatCatRowH + 12) }),
+		s.Height(func() s.Length { return s.Px(float32(rows())*floatCatRowH + 12) }),
 		s.Background(func() s.Color { return colFloat.Alpha(float32(m.PrefsSig.Get().FloatingOpacity)) }),
 		s.BorderWidth(.5), s.BorderColor(s.LightDark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .16))),
 	).OnHover(onHover).Children(func() {
-		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.PaddingY(6)).Children(func() {
-				row := func(id, name string, count func() int) {
-					sel := func() bool { return m.PrefsSig.Get().FloatingGroupID == id }
-					ui.ButtonBase().Label(name).OnClick(func() {
-						m.UpdatePrefs(func(p *core.PrefsData) { p.FloatingGroupID = id })
-					}).Style(
-						s.Width(s.Fill), s.Height(floatCatRowH), s.MarginX(4), s.PaddingX(8), s.Gap(4), s.Align(s.Center), s.Radius(6),
-						fadeColors, s.Hover(s.Background(colHover)), s.When(sel, s.Background(colHover)), s.Cursor(s.CursorPointer),
-					).Children(func() {
-						ui.Box().Style(s.Width(10), s.NoShrink(true)).Children(func() {
-							ui.Show(sel, func() { ui.Icon(icon("check")).Style(s.Width(9), s.Height(9), s.TextColor(colAccent)) })
-						})
-						ui.Text(name).Style(s.FontSize(12), s.SingleLine(true), s.FontWeight(func() s.Weight {
-							if sel() {
-								return s.Semibold
-							}
-							return s.Regular
-						}))
-						ui.Spacer()
-						if count != nil {
-							ui.Text(func() string { return fmt.Sprint(count()) }).Style(s.FontSize(10), s.TextColor(colT2), tnum)
-						}
+		ui.Column().Style(s.Width(s.Fill), s.PaddingY(6)).Children(func() {
+			row := func(id, name string, count func() int) {
+				sel := func() bool { return m.PrefsSig.Get().FloatingGroupID == id }
+				ui.ButtonBase().Label(name).OnClick(func() {
+					m.UpdatePrefs(func(p *core.PrefsData) { p.FloatingGroupID = id })
+				}).Style(
+					s.Width(s.Fill), s.Height(floatCatRowH), s.MarginX(4), s.PaddingX(8), s.Gap(4), s.Align(s.Center), s.Radius(6),
+					fadeColors, s.Hover(s.Background(colHover)), s.When(sel, s.Background(colHover)), s.Cursor(s.CursorPointer),
+				).Children(func() {
+					ui.Box().Style(s.Width(10), s.NoShrink(true)).Children(func() {
+						ui.Show(sel, func() { ui.Icon(icon("check")).Style(s.Width(9), s.Height(9), s.TextColor(colAccent)) })
 					})
-				}
-				row("", "默认", nil)
-				row(FloatingCategoryAll, "全部", func() int {
-					n := 0
-					for _, g := range m.GroupsSig.Get() {
-						n += len(g.Items)
+					ui.Text(name).Style(s.FontSize(12), s.SingleLine(true), s.FontWeight(func() s.Weight {
+						if sel() {
+							return s.Semibold
+						}
+						return s.Regular
+					}))
+					ui.Spacer()
+					if count != nil {
+						ui.Text(func() string { return fmt.Sprint(count()) }).Style(s.FontSize(10), s.TextColor(colT2), tnum)
 					}
-					return n
 				})
-				ui.For(m.GroupsSig.Get, func(g core.WatchGroup) string { return g.ID }, func(g core.WatchGroup) {
-					row(g.ID, g.Name, func() int { return m.groupCount(g.ID) })
-				})
+			}
+			row("", "默认", nil)
+			row(FloatingCategoryAll, "全部", func() int {
+				n := 0
+				for _, g := range m.GroupsSig.Get() {
+					n += len(g.Items)
+				}
+				return n
+			})
+			ui.For(m.GroupsSig.Get, func(g core.WatchGroup) string { return g.ID }, func(g core.WatchGroup) {
+				row(g.ID, g.Name, func() int { return m.groupCount(g.ID) })
 			})
 		})
 	})

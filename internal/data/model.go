@@ -580,10 +580,11 @@ func (m MinuteSeries) IsComplete(now time.Time) bool {
 // ---------------------------------------------------------------------------
 
 const (
-	// KLineFetchCount 每次拉取的 K 线根数(多于展示根数,保证均线从首根起就有值)。
-	KLineFetchCount = 250
-	// KLineVisibleCount 图表默认展示的最近根数。
-	KLineVisibleCount = 120
+	// KLineFetchCount 每次拉取的 K 线根数:一屏只显示几十根,其余留给「向前翻看」,
+	// 同时保证均线从可见区的首根起就有值。
+	KLineFetchCount = 600
+	// KLineVisibleCount 图表默认一屏展示的根数(可缩放 20–300 根)。
+	KLineVisibleCount = 90
 )
 
 // KLinePeriod K 线周期。

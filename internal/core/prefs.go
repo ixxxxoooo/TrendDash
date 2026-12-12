@@ -45,6 +45,9 @@ type PrefsData struct {
 	LastUpdateCheck      time.Time `json:"lastUpdateCheck,omitempty"`
 	FloatingOriginX      *float64  `json:"floatingOriginX,omitempty"`
 	FloatingOriginY      *float64  `json:"floatingOriginY,omitempty"`
+	// LastSymbol 主窗口上次选中的标的、PopoverGroupID 菜单栏弹窗上次停留的分组:下次打开原样恢复。
+	LastSymbol     string `json:"lastSymbol,omitempty"`
+	PopoverGroupID string `json:"popoverGroupID,omitempty"`
 }
 
 // Prefs 偏好存储,并发安全。

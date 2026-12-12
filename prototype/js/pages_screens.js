@@ -24,7 +24,7 @@
         ${st.popOpen ? `<div class="movable" data-movable="scene-pop" data-handle=".pop-foot" style="${mv('scene-pop', 560, 30)}z-index:40">${TD.popoverHtml()}</div>` : ''}
         ${st.prefs.floatingVisible ? `<div class="movable" data-movable="scene-float" style="${mv('scene-float', 800, 560)}z-index:35">${TD.floatHtml()}</div>` : ''}
         </div><div class="stage-cap">桌面为模拟壁纸;主窗口可拖标题区移动,悬浮窗可整体拖动,Popover 可拖底部状态栏。</div>` +
-        tips(['点击菜单栏状态项(行情文字)开关 Popover;<b>右键</b>状态项弹出菜单', '在 Popover 里悬停某行 0.35 秒,展开分时缩略图;点击行固定展开;<b>右键</b>行出菜单', '主窗口侧栏点击切换品种,右键行 / 分组头;顶部 + 添加自选;左下角齿轮打开偏好设置', '悬浮窗悬停出现「分类」「关闭」按钮;点分类在左侧展开面板;列表形态悬停某行展开分时图', '在主窗口给某品种点「固定到菜单栏」,菜单栏状态项立刻出现(最多 5 只,超出挤掉最早的)']);
+        tips(['点击菜单栏状态项(行情文字)开关 Popover;<b>右键</b>状态项弹出菜单', '在 Popover 里<b>点击</b>某行展开分时缩略图(悬停不再自动展开),再点收起;<b>右键</b>行出菜单', '主窗口侧栏点击切换品种,右键行 / 分组头;顶部 + 添加自选;侧栏底部的「调节」图标打开偏好设置', '悬浮窗悬停出现「分类」「关闭」按钮;点分类在左侧展开面板(全部分类直接列出,无滚动条);列表形态<b>点击</b>某行展开分时图,<b>双击</b>打开主窗口并定位到该标的', '在主窗口给某品种点「固定到菜单栏」,菜单栏状态项立刻出现(最多 5 只,超出挤掉最早的)']);
     },
   });
 
@@ -73,8 +73,8 @@
           <div><div class="stage" style="padding:14px 8px;pointer-events:none">${TD.popoverHtml({ minimal: true, query: '' })}</div><div class="stage-cap">极简模式(30 高 · 仅名称与涨跌幅)</div></div>
           <div><div class="stage" style="padding:14px 8px;pointer-events:none">${TD.popoverHtml({ query: 'gz' })}</div><div class="stage-cap">搜索态:本地自选 + 在线结果</div></div>
           <div><div class="stage" style="padding:14px 8px;pointer-events:none">${TD.popoverHtml({ items: [] })}</div><div class="stage-cap">分组为空</div></div></div>
-        <div style="height:18px"></div>${tbl(['区域', '行为'], [['搜索框', '输入即查:拼音首字母 / 中文 / 代码;本地自选即时匹配(≤4 条)+ 在线结果;右侧 + 添加到当前分组,已添加显示 ✓;清除按钮 / Esc 回到列表'], ['右上两个按钮', '打开主面板;开关悬浮迷你窗(⌥⌘F),开启态高亮'], ['分组芯片', '横向滚动;当前项强调色底;切换时收起已展开行'], ['自选行', '名称 + 代码 + 类型标签 | 价格 | 涨跌幅徽章;已固定显示图钉;悬停 350ms / 点击展开分时缩略图 + 今开/最高/最低/成交额;再次点击收起'], ['右键行', '固定到菜单栏 · 加入悬浮窗 · 在主面板中查看 · 删除自选'], ['状态栏', '健康点(绿/红)· 最近刷新时间 · 刷新间隔 · 当前数据源 | 偏好设置 | 退出程序']])}</div></div>` +
-        tips(['在搜索框输入 <code class="k">gzmt</code>、<code class="k">byd</code>、<code class="k">600</code> 试试拼音与代码匹配,点 + 添加', '悬停任一行 0.35 秒看展开效果;点击行固定展开', `开关「Popover 极简模式」(当前${st.prefs.popoverMinimal ? '开' : '关'}):${TD.sw('prefs.popoverMinimal')}`]);
+        <div style="height:18px"></div>${tbl(['区域', '行为'], [['搜索框', '输入即查:拼音首字母 / 中文 / 代码;本地自选即时匹配(≤4 条)+ 在线结果;右侧 + 添加到当前分组,已添加显示 ✓;清除按钮 / Esc 回到列表'], ['右上两个按钮', '打开主面板;开关悬浮迷你窗(⌥⌘F),开启态高亮'], ['分组芯片', '横向滚动;当前项强调色底;切换时收起已展开行'], ['自选行', '名称 + 代码 + 类型标签 | 价格 | 涨跌幅徽章;已固定显示图钉;点击展开 / 收起分时缩略图 + 今开/最高/最低/成交额;再次点击收起'], ['右键行', '固定到菜单栏 · 加入悬浮窗 · 在主面板中查看 · 删除自选'], ['状态栏', '健康点(绿/红)· 最近刷新时间 · 刷新间隔 · 当前数据源 | 偏好设置 | 退出程序']])}</div></div>` +
+        tips(['在搜索框输入 <code class="k">gzmt</code>、<code class="k">byd</code>、<code class="k">600</code> 试试拼音与代码匹配,点 + 添加', '点击任一行看展开效果,再点收起(悬停只高亮)', `开关「Popover 极简模式」(当前${st.prefs.popoverMinimal ? '开' : '关'}):${TD.sw('prefs.popoverMinimal')}`]);
     },
   });
 
@@ -93,7 +93,7 @@
           [num(2), '过滤框', '过滤名称/代码/拼音;有内容时出现清除按钮,过滤态下禁用拖拽排序;无结果显示空提示', 'ui.SearchField'],
           [num(3), '分组头', '名称 + 数量;右键:重命名… · 设为当前添加分组 · 删除分组(至少保留 1 个)', 'ui.SidebarSection · Element.ContextMenu'],
           [num(4), '自选行', '名称(+图钉)/代码 | 价格 / 涨跌幅,涨跌着色;选中=强调色底白字,窗口失焦=灰底;价格变动行闪色;<b>拖拽</b>排序(组内/跨组);右键:固定 · 悬浮窗 · 置顶 · 移到末尾 · 移动到分组 · 删除', 'ui.SidebarItem · Drag/OnDrop'],
-          [num(5), '设置玻璃钮', '左下角 30pt 玻璃圆钮,不占行;有新版本右上红点;⌘, 全局打开', 'glass 插件 · ui.Button'],
+          [num(5), '设置按钮(侧栏底部栏)', '侧栏底部固定一条 40pt 栏:左侧 28pt「调节」图标按钮 + 右侧「N 个标的 · M 个分组」;不再悬浮覆盖列表(旧的玻璃圆钮会盖住最后一行且灰蒙蒙);有新版本右上红点;⌘, 全局打开', 'ui.Button · ui.Stack'],
           [num(6), '价格区', '46pt 大价格 + 涨跌额/幅;右侧行情时间 + 数据源;价格变化闪色', 'ui.Text · s.Dynamic'],
           [num(7), '统计格', '4 列;只展示有数据的字段;最高/最低/今开按相对昨收着色', 'Grid(s.Columns/Repeat)'],
           [num(8), '图表切换', '分时 / 日K / 周K / 月K;悬停十字光标;切换品种自动回到分时;失败显示重试', 'ui.Segmented · ui/chart'],
@@ -131,14 +131,14 @@
   /* ================= 悬浮迷你窗 ================= */
   TD.reg({
     id: 'floating', group: G, title: '悬浮迷你窗', h1: '悬浮迷你窗',
-    lead: '始终置顶的毛玻璃小窗,三种形态:胶囊(单只轮换)、迷你列表(悬停行展开分时)、卡片(大价格 + 走势)。鼠标悬停出现「分类」与「关闭」,分类面板在左侧滑出。',
+    lead: '始终置顶的毛玻璃小窗,三种形态:胶囊(单只轮换)、迷你列表(点击行展开分时,双击开详情)、卡片(大价格 + 走势)。鼠标悬停出现「分类」与「关闭」,分类面板在左侧滑出。',
     render() {
       const p = ST().prefs; const cap = (title, html, desc) => `<div><div class="stage" style="min-height:210px;display:flex;align-items:center;justify-content:center;padding:20px 10px">${html}</div><div class="stage-cap"><b>${title}</b> · ${desc}</div></div>`;
       return `<div class="row" style="margin-bottom:14px;gap:14px"><span class="muted">当前形态</span>${TD.seg('prefs.floatingStyle', [['capsule', '胶囊'], ['list', '迷你列表'], ['card', '卡片']])}<span class="muted">不透明度</span><input type="range" class="slider" min="30" max="100" value="${p.opacity}" data-bind="prefs.opacity" data-live="1" data-unit="%" style="width:150px"><span class="num muted" data-val="prefs.opacity">${p.opacity}%</span><span class="muted">淡化</span>${TD.sw('prefs.fade')}<span class="muted">穿透锁定</span>${TD.sw('prefs.clickThrough')}</div>
-        <div class="grid g3">${cap('胶囊 232×34', TD.floatHtml({ style: 'capsule', static: true }), '点击轮换下一只;双击打开详情')}${cap('迷你列表 280 × n×30', TD.floatHtml({ style: 'list', static: true }), '悬停行 250ms 后展开分时 + 4 项统计')}${cap('卡片 206×132', TD.floatHtml({ style: 'card', static: true }), '点击轮换,双击打开详情')}</div>
+        <div class="grid g3">${cap('胶囊 232×34', TD.floatHtml({ style: 'capsule', static: true }), '点击轮换下一只;双击打开详情')}${cap('迷你列表 280 × n×30', TD.floatHtml({ style: 'list', static: true }), '点击行展开分时 + 4 项统计;双击打开主窗口')}${cap('卡片 206×132', TD.floatHtml({ style: 'card', static: true }), '点击轮换,双击打开详情')}</div>
         <h3 style="margin:22px 0 8px">完整交互(分类面板)</h3><div class="stage" style="min-height:300px;display:flex;align-items:flex-start;justify-content:center;padding-top:40px">${TD.floatHtml()}</div>
         <div class="stage-cap">将鼠标移到悬浮窗上 → 右上出现「分类」「关闭」→ 点「分类」→ 左侧滑出面板(默认 / 全部 / 各分组,当前项打勾并显示数量)→ 可连续切换,鼠标离开 0.6 秒后自动收起。选择会被记住,与主面板的分组选择互不影响。</div>` +
-        sec('规格', '', tbl(['项', '说明'], [['置顶 / 无边框', 'Frameless + Transparent + AlwaysOnTop,圆角 12,0.5px 白 16% 描边;不出现在 Dock / Cmd-Tab'], ['材质', 'macOS 26 Liquid Glass(VibrancyGlassClear);低版本磨砂;不透明度由设置决定'], ['拖动与记忆', '整体可拖动(拖空白区),位置(左上角锚点)持久化,下次启动恢复'], ['淡化', '鼠标移出后不透明度 72%;可关'], ['穿透锁定', 'IgnoreMouseEvents=true,点击穿过窗口;⌥⌘L 解除(锁定态用虚线描边提示)'], ['监控标的', '优先「手动勾选」,否则跟随分组;分类面板可切换 默认 / 全部 / 分组;最多 8 行'], ['双击行 / 卡片', '打开主窗口并定位到该品种'], ['右键', '形态 ▸ · 穿透锁定 · 移出后淡化 · 打开主面板 · 偏好设置 · 关闭悬浮窗'], ['空态', '「暂无标的,请先添加自选」/「该分类暂无标的」'], ['老板键 ⌥⌘H', '一键隐藏 / 恢复所有窗口(含悬浮窗)']])) +
+        sec('规格', '', tbl(['项', '说明'], [['置顶 / 无边框', 'Frameless + Transparent + AlwaysOnTop,圆角 12,0.5px 白 16% 描边;不出现在 Dock / Cmd-Tab'], ['材质', 'macOS 26 Liquid Glass(VibrancyGlassClear);低版本磨砂;不透明度由设置决定'], ['拖动与记忆', '整体可拖动(拖空白区),位置(左上角锚点)持久化;主窗口的位置 / 大小(含全屏前的尺寸)、悬浮窗的位置(记的是卡片左上角,分类面板展开时窗口向左加宽不影响)与形态、主窗口上次选中的品种、Popover 上次停留的分组,下次启动都原样恢复(窗口所在显示器被拔掉时自动回到主屏可见区域)'],['分类面板','直接展开全部分类(全部 + 每个分组),有多少列多少,不出现滚动条;窗口高度随分类数增长,超出屏幕高度时才压缩行高'], ['淡化', '鼠标移出后不透明度 72%;可关'], ['穿透锁定', 'IgnoreMouseEvents=true,点击穿过窗口;⌥⌘L 解除(锁定态用虚线描边提示)'], ['监控标的', '优先「手动勾选」,否则跟随分组;分类面板可切换 默认 / 全部 / 分组;最多 8 行'], ['双击行 / 卡片', '打开主窗口并定位到该品种'], ['右键', '形态 ▸ · 穿透锁定 · 移出后淡化 · 打开主面板 · 偏好设置 · 关闭悬浮窗'], ['空态', '「暂无标的,请先添加自选」/「该分类暂无标的」'], ['老板键 ⌥⌘H', '一键隐藏 / 恢复所有窗口(含悬浮窗)']])) +
         `<div class="note">${p.clickThrough ? '当前已开启穿透锁定:列表中的虚线描边即锁定提示(原型里仍可操作,真实应用中点击会穿透)。' : '提示:打开「穿透锁定」可预览锁定态的描边。'}</div>`;
     },
   });
@@ -171,7 +171,7 @@
         <div class="row" style="margin:14px 0">${TD.sw('prefs.autoUpdate')}<span>自动检查更新</span><span class="spacer"></span><button class="btn primary" data-act="checkUpdate">走一遍真实流程(设置页内)</button></div>
         <h3 style="margin:18px 0 8px">设置页里的 8 种状态</h3><div class="grid g2">${tiles}</div>
         <h3 style="margin:22px 0 8px">更新窗口(updater.Plugin,Sparkle 风格)</h3><div class="stage" style="display:flex;justify-content:center;padding:36px"><div class="win" style="width:520px"><div class="win-bar"><div class="tl"><i></i><i></i><i></i></div><span class="win-title">软件更新</span></div><div style="padding:22px;display:flex;gap:18px"><div style="width:64px;height:64px;border-radius:15px;background:linear-gradient(135deg,#ff5e57,#ff9500);display:grid;place-items:center;color:#fff;font-weight:800;font-size:22px;flex:none">TD</div><div style="flex:1"><b style="font-size:15px">TrendDash ${TD.newVersion} 现已推出</b><div class="muted" style="margin:4px 0 10px">您当前使用的是 ${TD.version}。</div><div class="notes-box" style="margin:0 0 14px;max-height:120px"><b>更新说明</b><br>• 原生 MyGO 重构,内存降低约 60%<br>• 分时图与 K 线改用 GPU 自绘<br>• 悬浮窗分类面板展开不再抖动</div><div class="row"><button class="btn">跳过此版本</button><button class="btn">稍后提醒</button><span class="spacer"></span><button class="btn primary">安装并重启</button></div></div></div></div></div>` +
-        tips(['点击「走一遍真实流程」后,到「偏好设置」页观察:检查 → 发现新版本 → 安装(下载进度 → 校验 → 安装)', '侧栏左下角齿轮的红点在"发现新版本"时出现']);
+        tips(['点击「走一遍真实流程」后,到「偏好设置」页观察:检查 → 发现新版本 → 安装(下载进度 → 校验 → 安装)', '侧栏底部设置按钮的红点在"发现新版本"时出现']);
     },
   });
 

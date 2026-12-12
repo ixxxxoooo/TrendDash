@@ -2,6 +2,7 @@ package gui
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -53,15 +54,52 @@ func TestFloatingList(t *testing.T) {
 	tt.SetDark(false)
 	settle(tt)
 	saveShot(t, tt, "float-list")
-	// 悬停展开。
+	// 悬停不再展开:鼠标放上去,窗口高度保持不变。
 	if err := tt.Hover("沪深300"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
+	if want := float32(n*30 + 12); got[1] != want {
+		t.Errorf("悬停不应展开,高度应保持 %v,实际 %v", want, got[1])
+	}
+	// 点击才展开,再点收起。
+	if err := tt.Click("沪深300"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if want := float32(n*30 + 12 + 96); got[1] != want {
-		t.Errorf("展开后高度应为 %v,实际 %v", want, got[1])
+		t.Errorf("点击后高度应为 %v,实际 %v", want, got[1])
 	}
 	saveShot(t, tt, "float-list-expanded")
+	if err := tt.Click("沪深300"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(floatResizeShrinkDelay + 400*time.Millisecond)
+	settle(tt)
+	if want := float32(n*30 + 12); got[1] != want {
+		t.Errorf("再次点击后应收起,高度应为 %v,实际 %v", want, got[1])
+	}
+}
+
+// 双击某行:打开主窗口并定位到该标的,且不改变展开状态。
+func TestFloatingListDoubleClick(t *testing.T) {
+	m, tt, got := newFloatTester(t, core.StyleList, 280, 192)
+	var opened string
+	m.Hooks.OpenMain = func(full string) { opened = full }
+	r, ok := tt.Find("沪深300")
+	if !ok {
+		t.Fatalf("找不到「沪深300」,实际 %q", tt.Texts())
+	}
+	before := got[1]
+	tt.ClickAt(r.Center()) // 第一下:展开
+	tt.ClickCount(r.Center(), 2)
+	settle(tt)
+	if opened != "sh000300" {
+		t.Errorf("双击应打开 sh000300,实际 %q", opened)
+	}
+	if got[1] != before {
+		t.Errorf("双击不应改变展开状态,高度应保持 %v,实际 %v", before, got[1])
+	}
 }
 
 func TestFloatingCard(t *testing.T) {
@@ -89,5 +127,18 @@ func TestFloatingCategory(t *testing.T) {
 	}
 	if m.Prefs.Get().FloatingGroupID != FloatingCategoryAll {
 		t.Error("点击「全部」后应切到全部分类")
+	}
+}
+
+// 分类面板有多少分类就列多少,窗口高度随之增长,不再封顶出现滚动条。
+func TestFloatWindowSizeShowsAllCategories(t *testing.T) {
+	for _, rows := range []int{3, 8, 9, 14} {
+		_, h := FloatWindowSize(280, 50, rows)
+		if want := float32(rows)*floatCatRowH + 12; h != want {
+			t.Errorf("%d 个分类时窗口高度应为 %v,实际 %v", rows, want, h)
+		}
+	}
+	if w, h := FloatWindowSize(280, 192, 0); w != 280 || h != 192 {
+		t.Errorf("面板收起时应为卡片尺寸,实际 %v x %v", w, h)
 	}
 }

@@ -20,11 +20,13 @@ type chartGeometry struct {
 	insetL   float32
 	insetR   float32
 	axisBase float32
+	mini     ui.Rect // K 线总览条(整段历史里当前窗口的位置),无则 H == 0
 }
 
 const (
-	chartVolumeHeight = 92
-	chartXAxisHeight  = 18
+	chartVolumeHeight  = 92
+	chartXAxisHeight   = 18
+	chartMinimapHeight = 11 // K 线总览条占用的高度(含上下留白)
 )
 
 // tipLine 悬停提示框的一行文字。
@@ -442,27 +444,28 @@ type klineChart struct {
 	period         data.KLinePeriod
 	decimals       int
 	redUp, stealth bool
+	start, total   int // 可见区在完整序列里的起点与总根数(总览条与「距最新」使用)
 }
 
 var klineMAPeriods = [3]int{5, 10, 20}
 
-// newKLineChart 从序列取最近 KLineVisibleCount 根,并计算 MA5/10/20(从完整序列算,保证首根就有值)。
-func newKLineChart(se data.KLineSeries, redUp, stealth bool) *klineChart {
+// newKLineChart 按视图窗口取可见的那几根,并计算 MA5/10/20(从完整序列算,翻到哪里均线都连续)。
+func newKLineChart(se data.KLineSeries, view klineView, redUp, stealth bool) *klineChart {
 	n := len(se.Bars)
-	start := 0
-	if n > data.KLineVisibleCount {
-		start = n - data.KLineVisibleCount
-	}
-	w := klineWindow{bars: se.Bars[start:]}
+	start, end := view.window(n)
+	w := klineWindow{bars: se.Bars[start:end]}
 	for i, period := range klineMAPeriods {
-		w.mas[i] = se.MovingAverage(period)[start:]
+		w.mas[i] = se.MovingAverage(period)[start:end]
 	}
 	dec := se.Decimals
 	if dec <= 0 {
 		dec = se.Symbol.Kind().Decimals()
 	}
-	return &klineChart{win: w, period: se.Period, decimals: dec, redUp: redUp, stealth: stealth}
+	return &klineChart{win: w, period: se.Period, decimals: dec, redUp: redUp, stealth: stealth, start: start, total: n}
 }
+
+// minimapHeight K 线底部为总览条预留的高度。
+func (c *klineChart) minimapHeight() float32 { return chartMinimapHeight }
 
 func (c *klineChart) hasVolume() bool {
 	for _, b := range c.win.bars {
@@ -477,7 +480,8 @@ func (c *klineChart) insets() (float32, float32) { return 62, 30 }
 
 func (c *klineChart) same(o chartContent) bool {
 	x, ok := o.(*klineChart)
-	if !ok || x.period != c.period || x.decimals != c.decimals || x.redUp != c.redUp || x.stealth != c.stealth || len(x.win.bars) != len(c.win.bars) {
+	if !ok || x.period != c.period || x.decimals != c.decimals || x.redUp != c.redUp || x.stealth != c.stealth ||
+		x.start != c.start || x.total != c.total || len(x.win.bars) != len(c.win.bars) {
 		return false
 	}
 	if len(c.win.bars) == 0 {
@@ -538,6 +542,23 @@ func (c *klineChart) draw(p *ui.Painter, g chartGeometry, pal chartPalette) {
 	if g.hasVol {
 		c.drawVolume(p, g.volume, pal)
 	}
+	c.drawMinimap(p, g.mini, pal)
+}
+
+// drawMinimap 总览条:整段历史是一条轨道,当前窗口是其中的一段滑块。
+// 贴着最新时滑块为灰色,翻到更早的历史后变强调色,一眼能看出「现在看的不是最新」。
+func (c *klineChart) drawMinimap(p *ui.Painter, r ui.Rect, pal chartPalette) {
+	if r.H <= 0 || c.total <= 0 || len(c.win.bars) == 0 {
+		return
+	}
+	p.Fill(r, pal.grid, r.H/2)
+	x := r.X + r.W*float32(c.start)/float32(c.total)
+	w := float32(math.Max(float64(r.W*float32(len(c.win.bars))/float32(c.total)), 12))
+	col := pal.text.Alpha(.55)
+	if c.start+len(c.win.bars) < c.total {
+		col = pal.blue
+	}
+	p.Fill(ui.Rect{X: float32(math.Min(float64(x), float64(r.X+r.W-w))), Y: r.Y, W: w, H: r.H}, col, r.H/2)
 }
 
 func (c *klineChart) drawGrid(p *ui.Painter, r ui.Rect, pal chartPalette) {
@@ -646,22 +667,46 @@ func geometryFor(r ui.Rect, c chartContent) chartGeometry {
 	l, rr := c.insets()
 	x, w := r.X+l, float32(math.Max(float64(r.W-l-rr), 1))
 	g := chartGeometry{insetL: l, insetR: rr}
+	var mh float32
+	if mc, ok := c.(interface{ minimapHeight() float32 }); ok {
+		mh = mc.minimapHeight()
+		g.mini = ui.Rect{X: x, Y: r.Y + r.H - mh + 4, W: w, H: 5}
+	}
 	if c.hasVolume() {
-		volTop := r.H - chartVolumeHeight
+		volTop := r.H - chartVolumeHeight - mh
 		g.price = ui.Rect{X: x, Y: r.Y + 2, W: w, H: float32(math.Max(float64(volTop-chartXAxisHeight-6), 1))}
 		g.volume = ui.Rect{X: x, Y: r.Y + volTop, W: w, H: chartVolumeHeight - 2}
 		g.hasVol = true
 		return g
 	}
-	g.price = ui.Rect{X: x, Y: r.Y + 2, W: w, H: float32(math.Max(float64(r.H-chartXAxisHeight-4), 1))}
+	g.price = ui.Rect{X: x, Y: r.Y + 2, W: w, H: float32(math.Max(float64(r.H-chartXAxisHeight-4-mh), 1))}
 	return g
+}
+
+// chartNav 图表的平移 / 缩放手势(只有 K 线用)。nil 表示这张图不可平移缩放。
+type chartNav struct {
+	// enabled 当前是否启用手势(分时图下关闭)。
+	enabled func() bool
+	// begin 按下:onMap 为 true 表示按在底部总览条上(拖动时按整段历史的比例移动)。
+	begin func(onMap bool)
+	// drag 按住拖动:相对按下点的累计横向位移 dx(DIP)与绘图区宽度。
+	drag func(dx, plotW float32)
+	// scroll 横向滚动(触控板双指左右划 / Shift+滚轮)。
+	scroll func(dx, plotW float32)
+	// zoom 缩放:factor > 1 缩小(看更多根),< 1 放大;anchor 为光标在绘图区的横向占比。
+	zoom func(factor float64, anchor float32)
+	// reset 双击:回到最新并恢复默认一屏根数。
+	reset func()
 }
 
 // chartHost 是承载图表的元素:内容信号变化时重绘,悬停只重绘光标与提示框。
 // onHover 在悬停序号变化时回调(K 线信息栏使用),离开时 ok 为 false。
-func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHover func(idx int, ok bool)) ui.Element {
+// nav 非 nil 时支持拖动平移、横向滚动平移、⌘ + 滚轮 / 双指捏合缩放、双击复位。
+func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHover func(idx int, ok bool), nav *chartNav) ui.Element {
 	var box ui.Element
 	hover := -1
+	dragging := false
+	var startX float32
 	set := func(i int) {
 		if i == hover {
 			return
@@ -672,7 +717,31 @@ func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHo
 		}
 		box.Repaint()
 	}
-	el := ui.Box().Ref(&box).Style(s.Width(s.Fill), s.Height(height), s.Position(s.Relative)).
+	plotW := func() float32 {
+		c := content.Peek()
+		if c == nil {
+			return 1
+		}
+		b := box.Bounds()
+		return geometryFor(ui.Rect{X: 0, Y: 0, W: b.W, H: b.H}, c).price.W
+	}
+	// anchorOf 把元素内的横坐标换算成绘图区内 0...1 的占比(缩放时保持该处的 K 线不动)。
+	anchorOf := func(x float32) float32 {
+		c := content.Peek()
+		if c == nil {
+			return .5
+		}
+		b := box.Bounds()
+		g := geometryFor(ui.Rect{W: b.W, H: b.H}, c)
+		return float32(math.Min(math.Max(float64((x-g.price.X)/g.price.W), 0), 1))
+	}
+	el := ui.Box().Ref(&box).Style(s.Width(s.Fill), s.Height(height), s.Position(s.Relative),
+		s.Cursor(func() s.CursorShape {
+			if nav == nil || !nav.enabled() {
+				return s.CursorDefault
+			}
+			return s.CursorGrab
+		})).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			c := content.Peek()
 			if c == nil {
@@ -687,7 +756,7 @@ func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHo
 		}).
 		OnPointerMove(func(x, y float32) {
 			c := content.Peek()
-			if c == nil {
+			if c == nil || dragging {
 				set(-1)
 				return
 			}
@@ -709,6 +778,64 @@ func (m *Model) chartHost(content *ui.Signal[chartContent], height float32, onHo
 				set(-1)
 			}
 		})
+	if nav != nil {
+		el = el.OnPointer(func(e ui.PointerEvent) {
+			if !nav.enabled() {
+				dragging = false
+				return
+			}
+			switch e.Kind {
+			case ui.PointerPress:
+				if e.Button != 0 {
+					return
+				}
+				if e.Clicks >= 2 {
+					nav.reset()
+					return
+				}
+				c := content.Peek()
+				onMap := false
+				if c != nil {
+					b := box.Bounds()
+					g := geometryFor(ui.Rect{X: 0, Y: 0, W: b.W, H: b.H}, c)
+					onMap = g.mini.H > 0 && e.Y >= g.mini.Y-5
+				}
+				dragging, startX = true, e.X
+				set(-1)
+				nav.begin(onMap)
+			case ui.PointerMove:
+				if dragging && e.Button == 0 {
+					nav.drag(e.X-startX, plotW())
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				dragging = false
+			}
+		}).OnScroll(func(e ui.ScrollEvent) bool {
+			if !nav.enabled() {
+				return false
+			}
+			switch {
+			case e.Mods&(ui.Super|ui.Ctrl) != 0:
+				a := anchorOf(e.X)
+				nav.zoom(math.Exp(float64(e.DY)*0.0025), a)
+				return true
+			case math.Abs(float64(e.DX)) > math.Abs(float64(e.DY)) || e.Mods&ui.Shift != 0:
+				d := e.DX
+				if d == 0 {
+					d = e.DY
+				}
+				nav.scroll(d, plotW())
+				return true
+			}
+			return false // 纵向滚动照常交给外层页面
+		}).OnPinch(func(pc ui.Pinch) {
+			if !nav.enabled() || pc.Scale <= 0 {
+				return
+			}
+			a := anchorOf(pc.X)
+			nav.zoom(1/float64(pc.Scale), a)
+		})
+	}
 	ui.Effect(func() {
 		content.Get()
 		hover = -1

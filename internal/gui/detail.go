@@ -69,6 +69,7 @@ func (m *Model) detailView(c *ui.Context, full string) {
 	minuteSt := ui.NewSignalFunc(core.MinuteState{Loading: true}, anyChanged[core.MinuteState])
 	klineSt := ui.NewSignalFunc(core.KLineState{Loading: true}, anyChanged[core.KLineState])
 	hoverBar := ui.NewSignal(-1)
+	view := ui.NewSignal(defaultKLineView(data.KLineVisibleCount)) // K 线视图窗口:一屏几根、向前翻到哪
 
 	// 分时加载器:随标的与重试次数重启。
 	var stopMinute, stopKline func()
@@ -100,6 +101,8 @@ func (m *Model) detailView(c *ui.Context, full string) {
 		}
 		hoverBar.Set(-1)
 	})
+	// 换周期(分时 / 日K / 周K / 月K)时视图回到默认的最新一屏。
+	ui.Watch(mode.Get, func(_, _ string) { view.Set(defaultKLineView(data.KLineVisibleCount)) })
 	ui.OnCleanup(func() {
 		if stopMinute != nil {
 			stopMinute()
@@ -117,7 +120,7 @@ func (m *Model) detailView(c *ui.Context, full string) {
 			if st.Series == nil || len(st.Series.Bars) == 0 {
 				return nil
 			}
-			return newKLineChart(*st.Series, redUp, stealth)
+			return newKLineChart(*st.Series, view.Get(), redUp, stealth)
 		}
 		st := minuteSt.Get()
 		if st.Series == nil || len(st.Series.Bars) == 0 {
@@ -151,14 +154,15 @@ func (m *Model) detailView(c *ui.Context, full string) {
 		return chartEmpty
 	})
 
+	nav := m.newKLineNav(klineSt, view, func() bool { _, isK := modePeriod(mode.Get()); return isK })
 	flash := m.tickFlash(q)
 	m.detailHeader(c, sym, q)
 	m.detailPriceRow(sym, q, flash)
 	m.detailStats(sym, q)
 	ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Start)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(8)).Children(func() {
-			m.chartHead(sym, q, mode, content, hoverBar, klineSt)
-			m.chartArea(sym, mode, content, state, hoverBar, retry)
+			m.chartHead(sym, q, mode, content, hoverBar, klineSt, view)
+			m.chartArea(sym, mode, content, state, hoverBar, retry, nav)
 		})
 		ui.Box().Style(s.Width(236), s.NoShrink(true)).Children(func() {
 			switch k := sym.Kind(); {
@@ -352,7 +356,7 @@ func statCell(title string, txt func() string, col func() s.Color) {
 }
 
 // chartHead 图表头:模式分段控件、K 线悬停信息栏或提示、右侧图例。
-func (m *Model) chartHead(sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signal[string], content chartSource, hoverBar *ui.Signal[int], klineSt *ui.Signal[core.KLineState]) {
+func (m *Model) chartHead(sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signal[string], content chartSource, hoverBar *ui.Signal[int], klineSt *ui.Signal[core.KLineState], view *ui.Signal[klineView]) {
 	prevTitle := "昨收"
 	if sym.Kind() == data.KindFuture {
 		prevTitle = "昨结"
@@ -361,10 +365,11 @@ func (m *Model) chartHead(sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signa
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 		segmented([]segOpt{{modeMinute, "分时"}, {modeDay, "日K"}, {modeWeek, "周K"}, {modeMonth, "月K"}},
 			mode.Get, mode.Set)
+		ui.Show(isK, func() { m.klineControls(klineSt, view) })
 		ui.Spacer()
 		ui.Show(isK, func() {
 			for k, period := range klineMAPeriods {
-				legend([]s.Color{colWarn, colAccent, colPurple}[k], m.maLegend(klineSt, hoverBar, period))
+				legend([]s.Color{colWarn, colAccent, colPurple}[k], m.maLegend(klineSt, hoverBar, view, period))
 			}
 		}, func() {
 			legend(func() s.Color { return m.trendColorOr(q.Get().trend(fPrice), m.UpColor.Get()) }, "分时")
@@ -373,7 +378,7 @@ func (m *Model) chartHead(sym data.Symbol, q *ui.Signal[QuoteVM], mode *ui.Signa
 		})
 	})
 	ui.Show(func() bool { return isK() && hoverBar.Get() >= 0 || isK() && klineSt.Get().Series != nil }, func() {
-		m.klineInfoBar(klineSt, hoverBar)
+		m.klineInfoBar(klineSt, hoverBar, view)
 	})
 }
 
@@ -406,7 +411,7 @@ func legend(col any, title any) {
 }
 
 // klineInfoBar 光标所在(默认最新)一根 K 线的开高低收、幅度与均线。
-func (m *Model) klineInfoBar(klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signal[int]) {
+func (m *Model) klineInfoBar(klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signal[int], view *ui.Signal[klineView]) {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.FontSize(10.5), tnum, s.PaddingLeft(4), s.Align(s.Center)).Children(func() {
 		ui.Dynamic(func() {
 			st := klineSt.Get()
@@ -415,13 +420,13 @@ func (m *Model) klineInfoBar(klineSt *ui.Signal[core.KLineState], hoverBar *ui.S
 			}
 			se := *st.Series
 			n := len(se.Bars)
-			offset := max(n-data.KLineVisibleCount, 0)
+			start, end := view.Get().window(n)
 			i := hoverBar.Get()
 			if i < 0 {
-				i = n - offset - 1
+				i = end - start - 1
 			}
-			i = min(max(i, 0), n-offset-1)
-			idx := offset + i
+			i = min(max(i, 0), end-start-1)
+			idx := start + i
 			bar := se.Bars[idx]
 			prev := bar.Open
 			if idx > 0 {
@@ -447,12 +452,15 @@ func (m *Model) klineInfoBar(klineSt *ui.Signal[core.KLineState], hoverBar *ui.S
 			if prev > 0 {
 				kv("幅", fmtPercent(change/prev*100))
 			}
+			ui.Spacer()
+			// 可见区的日期范围、根数,以及距最新还有多少根:翻到历史里时一眼能看出来。
+			ui.Text(klineRangeText(se, start, end)).Style(s.TextColor(colT2), s.NoWrap(true), s.FontSize(10))
 		})
 	})
 }
 
 // chartArea 图表区:画布 + 加载 / 失败 / 无数据覆盖层。
-func (m *Model) chartArea(sym data.Symbol, mode *ui.Signal[string], content chartSource, state *ui.Memo[chartState], hoverBar, retry *ui.Signal[int]) {
+func (m *Model) chartArea(sym data.Symbol, mode *ui.Signal[string], content chartSource, state *ui.Memo[chartState], hoverBar, retry *ui.Signal[int], nav *chartNav) {
 	holder := ui.NewSignalFunc(chartContent(nil), func(a, b chartContent) bool { return false })
 	ui.Watch(func() chartContent { return content.Get() }, func(c, _ chartContent) { holder.Set(c) })
 	ui.Box().Style(s.Width(s.Fill), s.Height(330), s.Position(s.Relative)).Children(func() {
@@ -464,7 +472,7 @@ func (m *Model) chartArea(sym data.Symbol, mode *ui.Signal[string], content char
 					hoverBar.Set(-1)
 				}
 			}
-		})
+		}, nav)
 		ui.Show(func() bool { return state.Get() != chartOK }, func() {
 			ui.Column().Style(
 				s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill),
@@ -773,7 +781,7 @@ func joinNonEmpty(sep string, parts ...string) string {
 }
 
 // maLegend 均线图例文本:「MA5 47.98」,数值随光标所在 K 线变化。
-func (m *Model) maLegend(klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signal[int], period int) func() string {
+func (m *Model) maLegend(klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signal[int], view *ui.Signal[klineView], period int) func() string {
 	return func() string {
 		st := klineSt.Get()
 		hv := hoverBar.Get()
@@ -782,12 +790,12 @@ func (m *Model) maLegend(klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signa
 		}
 		se := *st.Series
 		n := len(se.Bars)
-		offset := max(n-data.KLineVisibleCount, 0)
+		start, end := view.Get().window(n)
 		i := hv
 		if i < 0 {
-			i = n - offset - 1
+			i = end - start - 1
 		}
-		idx := offset + min(max(i, 0), n-offset-1)
+		idx := start + min(max(i, 0), end-start-1)
 		v := se.MovingAverage(period)[idx]
 		d := se.Decimals
 		if d <= 0 {
@@ -798,4 +806,79 @@ func (m *Model) maLegend(klineSt *ui.Signal[core.KLineState], hoverBar *ui.Signa
 		}
 		return fmt.Sprintf("MA%d %s", period, fmtPrice(v, d))
 	}
+}
+
+// klineRangeText 「26-03-02 ~ 26-10-26 · 90/600 · 距最新 34」:可见区的日期范围、根数,以及距最新还有多少根。
+func klineRangeText(se data.KLineSeries, start, end int) string {
+	if end <= start || end > len(se.Bars) {
+		return ""
+	}
+	short := func(d string) string {
+		if len(d) >= 10 {
+			return d[2:]
+		}
+		return d
+	}
+	txt := fmt.Sprintf("%s ~ %s · %d/%d", short(se.Bars[start].Date), short(se.Bars[end-1].Date), end-start, len(se.Bars))
+	if off := len(se.Bars) - end; off > 0 {
+		txt += fmt.Sprintf(" · 距最新 %d", off)
+	}
+	return txt
+}
+
+// newKLineNav K 线手势:拖动 / 横向滚动向前翻看,⌘+滚轮 / 双指捏合缩放,双击回到最新。
+// 所有变化只改 view,图表内容随之重算;均线按完整历史计算,翻到哪里都连续。
+func (m *Model) newKLineNav(klineSt *ui.Signal[core.KLineState], view *ui.Signal[klineView], enabled func() bool) *chartNav {
+	total := func() int {
+		if st := klineSt.Peek(); st.Series != nil {
+			return len(st.Series.Bars)
+		}
+		return 0
+	}
+	var dragStart klineView
+	var dragMap bool
+	return &chartNav{
+		enabled: enabled,
+		begin:   func(onMap bool) { dragStart, dragMap = view.Peek().clamp(total()), onMap },
+		drag: func(dx, w float32) {
+			n := total()
+			if n == 0 || w <= 0 {
+				return
+			}
+			var bars int
+			if dragMap { // 拖总览条:按整段历史的比例移动,向右 = 看更新的
+				bars = -int(math.Round(float64(dx / w * float32(n))))
+			} else { // 拖图表:向右拖 = 把更早的历史拉出来
+				bars = int(math.Round(float64(dx / w * float32(dragStart.Count))))
+			}
+			view.Set(dragStart.panBars(bars, n))
+		},
+		scroll: func(dx, w float32) {
+			n := total()
+			if n == 0 || w <= 0 {
+				return
+			}
+			v := view.Peek().clamp(n)
+			view.Set(v.panBars(-int(math.Round(float64(dx/w*float32(v.Count)))), n))
+		},
+		zoom:  func(factor float64, anchor float32) { view.Set(view.Peek().zoomBy(factor, anchor, total())) },
+		reset: func() { view.Set(defaultKLineView(data.KLineVisibleCount)) },
+	}
+}
+
+// klineControls 图表头里的 K 线控件:缩小 / 放大 / 回到最新。
+func (m *Model) klineControls(klineSt *ui.Signal[core.KLineState], view *ui.Signal[klineView]) {
+	n := func() int {
+		if st := klineSt.Peek(); st.Series != nil {
+			return len(st.Series.Bars)
+		}
+		return 0
+	}
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		iconBtn("minus", "缩小:一屏显示更多根", nil, func() { view.Set(view.Peek().zoomBy(1.4, .5, n())) }).Style(s.Width(24), s.Height(24))
+		iconBtn("plus", "放大:一屏显示更少根", nil, func() { view.Set(view.Peek().zoomBy(0.7, .5, n())) }).Style(s.Width(24), s.Height(24))
+		textBtn("回到最新", btnOpt{kind: btnPlain, small: true, disabled: func() bool {
+			return view.Get().isDefault(data.KLineVisibleCount)
+		}}, func() { view.Set(defaultKLineView(data.KLineVisibleCount)) })
+	})
 }
